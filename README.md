@@ -31,3 +31,7 @@ The client list checks hostapd, iwinfo and iw station data and uses bridge forwa
 ### Router plugin v9: connected versus discovered
 
 The device count is now exclusively current AP-side hostapd association evidence. Empty hostapd results are authoritative; cached driver records cannot override them. When hostapd is unavailable, driver records are explicitly unverified. ARP/neighbor states, bridge forwarding paths and uplink observations are shown separately; they are not evidence of an active Wi-Fi association. DHCP leases are metadata, not online status. The iOS page refreshes periodically, displays last successful refresh and warns about legacy plugin or failed refresh. Updating the router plugin is required. A transparent extender can obscure downstream topology; Switchyard does not claim to enumerate downstream associations without querying the extender itself.
+
+### Router v10 recovery
+
+Fixes an accidental uplink filter in the adblock domain parser that broke dashboard status. The installer validates version, status and clients calls (including application-level errors) before reporting success and restores the previous plugin on failed checks. Optional discovery no longer automatically installs Python. Already installed packages are left untouched.

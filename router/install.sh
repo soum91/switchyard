@@ -37,8 +37,13 @@ mkdir -p /usr/share/rpcd/ucode /usr/share/rpcd/acl.d
 wget -qO /tmp/switchyard.uc "$BASE/switchyard" || die "download failed (plugin)"
 wget -qO /tmp/switchyard.json "$BASE/switchyard.json" || die "download failed (permissions)"
 grep -q "switchyard" /tmp/switchyard.uc || die "the plugin download looks wrong"
-mv /tmp/switchyard.uc /usr/share/rpcd/ucode/switchyard
-mv /tmp/switchyard.json /usr/share/rpcd/acl.d/switchyard.json
+PLUGIN=/usr/share/rpcd/ucode/switchyard
+ACL=/usr/share/rpcd/acl.d/switchyard.json
+BACKUP="$(mktemp -d /tmp/switchyard-backup.XXXXXX)" || die "cannot create backup"
+[ ! -f "$PLUGIN" ] || cp "$PLUGIN" "$BACKUP/plugin" || die "cannot back up plugin"
+[ ! -f "$ACL" ] || cp "$ACL" "$BACKUP/acl" || die "cannot back up permissions"
+mv /tmp/switchyard.uc "$PLUGIN" || die "cannot install plugin"
+mv /tmp/switchyard.json "$ACL" || die "cannot install permissions"
 
 # Install the optional discovery helper without pulling large dependencies.
 mkdir -p /usr/libexec
@@ -50,7 +55,11 @@ if [ "$1" = "--with-discovery" ]; then
 	pkg_add umdns || say "umdns unavailable"
 	pkg_add ufp || say "ufp unavailable"
 	pkg_add ufp-neigh || say "ufp-neigh unavailable"
-	pkg_add python3 || say "Python unavailable; SSDP disabled"
+	if command -v python3 >/dev/null 2>&1; then
+		python3 -c 'import socket, fcntl, ipaddress' >/dev/null 2>&1 || say "Python modules unavailable; SSDP may be disabled"
+	else
+		say "Python not installed; skipping optional SSDP (no automatic Python installation)"
+	fi
 	for svc in umdns ufp; do
 		if [ -x "/etc/init.d/$svc" ]; then
 			"/etc/init.d/$svc" enable
@@ -60,10 +69,27 @@ if [ "$1" = "--with-discovery" ]; then
 fi
 /etc/init.d/rpcd restart
 sleep 2
-if ubus call switchyard version >/dev/null 2>&1; then
-	say "installed. Open Switchyard (or Keystone > Router) and sign in with your root password."
+
+check_rpc() {
+	reply="$(ubus -t 40 call switchyard "$1" 2>/dev/null)" || return 1
+	[ -n "$reply" ] || return 1
+	if printf '%s' "$reply" | grep -q '"error"[[:space:]]*:'; then
+		say "$1 failed: $reply"
+		return 1
+	fi
+	case "$1" in
+		version|status) printf '%s' "$reply" | grep -q '"v"[[:space:]]*:' ;;
+		clients) printf '%s' "$reply" | grep -q '"c"[[:space:]]*:' ;;
+	esac
+}
+if check_rpc version && check_rpc status && check_rpc clients; then
+	rm -rf "$BACKUP"
+	say "installed; version, status and clients RPC checks passed."
 else
-	say "installed, but rpcd didn't load it. Send this to Claude:"
+	say "RPC checks failed; restoring previous plugin."
+	if [ -f "$BACKUP/plugin" ]; then cp "$BACKUP/plugin" "$PLUGIN"; else rm -f "$PLUGIN"; fi
+	if [ -f "$BACKUP/acl" ]; then cp "$BACKUP/acl" "$ACL"; else rm -f "$ACL"; fi
+	/etc/init.d/rpcd restart
 	logread | grep -i -E "rpcd|ucode" | tail -n 15
-	exit 1
+	die "update rolled back; backup retained at $BACKUP"
 fi
