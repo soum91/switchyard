@@ -1,5 +1,15 @@
 # Changelog
 
+## [build-30] - 2026-11-29
+
+## Verified changes since build-27
+
+- Separate verified local AP associations from cached/upstream neighbors; refresh client list and fix CI compile failure ([`7dc939e7`](https://github.com/soum91/switchyard/commit/7dc939e7e7d8da39ae9a1190120bc6fb9584d370); `.github/workflows/build.yml`, `README.md`, `Switchyard/Router/RouterModel.swift`, and 3 more)
+- Add optional DHCP/Wi-Fi fingerprinting and LAN SSDP discovery; verify across all APs ([`63670357`](https://github.com/soum91/switchyard/commit/63670357cf57c14d74845eb54088ee0c252ff0cb); `.github/workflows/build.yml`, `README.md`, `Switchyard/App/DeviceNames.swift`, and 7 more)
+- Fix client association classification and verify Kick; refresh IEEE vendor data and infer Bonjour device types ([`55c6dfff`](https://github.com/soum91/switchyard/commit/55c6dfff75071506652ea1b666ea02499c5790c4); `.github/workflows/build.yml`, `README.md`, `Switchyard/App/DeviceNames.swift`, and 5 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-27...build-30)
+
 ## [build-27] - 2026-11-14
 
 ## Verified changes since build-26
