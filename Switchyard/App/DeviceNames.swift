@@ -74,7 +74,7 @@ final class DeviceNames: ObservableObject {
         if info.contains("homepod") || info.contains("audioaccessory") { return "HomePod" }
         if info.contains("iphone") { return "iPhone" }
         if info.contains("ipad") { return "iPad" }
-        if info.contains("applewatch") || info.contains("apple watch") { return "Apple Watch" }
+        if info.contains("applewatch") || info.contains("apple watch") || info.trimmingCharacters(in: .whitespaces) == "watch" { return "Apple Watch" }
         if info.contains("macbook") { return "MacBook" }
         if info.contains("appletv") || info.contains("apple tv") { return "Apple TV" }
         if info.contains("esp32") || info.hasPrefix("esp_") { return "ESP / IoT device" }
@@ -84,31 +84,40 @@ final class DeviceNames: ObservableObject {
         if info.contains("android") { return "Android device" }
         if vendor.contains("espressif") || vendor.contains("tuya") { return "IoT device (likely)" }
         if services.contains("_airplay._tcp") { return "AirPlay device" }
+        let upnp = services.joined(separator: " ").lowercased()
+        if upnp.contains("mediarenderer") { return "Media renderer" }
+        if upnp.contains("mediaserver") { return "Media server" }
+        if upnp.contains("internetgatewaydevice") { return "Network gateway" }
         return nil
     }
 
-    func title(host: String?, mac: String, ip: String?, mdns: String? = nil, model: String? = nil, services: [String] = []) -> String {
+    func title(host: String?, mac: String, ip: String?, mdns: String? = nil, model: String? = nil, services: [String] = [], inferredVendor: String? = nil, inferredClass: String? = nil) -> String {
         if let n = nickname(mac) { return n }
         if let h = usable(host) { return h }
         if let h = usable(mdns) { return h }
         if let m = usable(model) { return m }
         if let kind = category(host: host, mac: mac, mdns: mdns, model: model, services: services) { return kind }
+        if let kind = usable(inferredClass) { return kind }
         if let v = Self.vendor(mac) { return v }
+        if let v = usable(inferredVendor) { return v }
         if Self.isPrivate(mac) { return "Unknown device" }
         if let ip, !ip.isEmpty { return ip }
         return mac.uppercased()
     }
 
     /// A short note under the name saying where the guess came from, or nil when the name speaks for itself.
-    func note(host: String?, mac: String, mdns: String? = nil, model: String? = nil, services: [String] = []) -> String? {
+    func note(host: String?, mac: String, mdns: String? = nil, model: String? = nil, services: [String] = [], inferredVendor: String? = nil, inferredClass: String? = nil, ssdp: String? = nil) -> String? {
         var parts: [String] = []
         if let v = Self.vendor(mac) { parts.append("MAC vendor: " + v) }
         if let kind = category(host: host, mac: mac, mdns: mdns, model: model, services: services) {
             parts.append("Type: " + kind)
         }
-        if let m = usable(model) { parts.append("Advertised model: " + m) }
+        if let v = usable(inferredVendor), Self.vendor(mac) == nil { parts.append("Inferred vendor: " + v) }
+        if let k = usable(inferredClass) { parts.append("Inferred type: " + k) }
+        if let m = usable(model) { parts.append("Model hint: " + m) }
+        if let s = usable(ssdp) { parts.append("SSDP: " + s) }
         if Self.isPrivate(mac) { parts.append("Private MAC; vendor not encoded") }
-        if usable(mdns) != nil { parts.append("Bonjour") }
+        if usable(mdns) != nil { parts.append("Discovery name") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

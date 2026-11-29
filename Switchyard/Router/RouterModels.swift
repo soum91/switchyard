@@ -61,6 +61,16 @@ struct RClient: Decodable, Equatable, Identifiable {
     var mdns: String?
     var model: String?
     var services: [String]?
+    var fvendor: String?
+    var fclass: String?
+    var fmodel: String?
+    var fname: String?
+    var ssdp: String?
+    var ssdpTypes: [String]?
+
+    var discoveryName: String? { mdns ?? fname }
+    var discoveryModel: String? { model ?? fmodel }
+    var discoveryServices: [String] { (services ?? []) + (ssdpTypes ?? []) }
 
     var id: String { m }
     var name: String { (n?.isEmpty == false ? n : nil) ?? i ?? m.uppercased() }

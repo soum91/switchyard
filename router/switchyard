@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 7;
+const VERSION = 8;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -509,6 +509,35 @@ function clientAPs() {
 
 // Only associate advertised metadata with a current IP/MAC mapping.
 function enrichClients(map, order) {
+	// Optional upstream UFP daemon combines DHCP option signatures, Wi-Fi
+	// taxonomy and mDNS. Do not infer a manufacturer from a private MAC alone.
+	let fingerprints = js("ubus -t 3 call fingerprint fingerprint '{\"local\":true}' 2>/dev/null") || {};
+	for (let mac in fingerprints) {
+		let x = map[lc(mac)];
+		let fp = fingerprints[mac];
+		if (!x || type(fp) != 'object') continue;
+		if (type(fp.vendor) == 'string') x.fvendor = substr(fp.vendor, 0, 120);
+		if (type(fp['class']) == 'string') x.fclass = substr(fp['class'], 0, 120);
+		if (type(fp.device) == 'string') x.fmodel = substr(fp.device, 0, 120);
+		if (type(fp.device_name) == 'string') x.fname = substr(fp.device_name, 0, 120);
+	}
+	// SSDP discovery is optional, asynchronous and restricted to the LAN.
+	// The helper checks freshness and serializes scans itself.
+	let lan = js('ubus -t 2 call network.interface.lan status 2>/dev/null') || {};
+	let addr = lan['ipv4-address'] || [];
+	if (length(addr) && match(addr[0].address || '', IP_RE) && addr[0].mask != null &&
+	    access('/usr/libexec/switchyard-ssdp.py') && length(trim(sh('command -v python3'))))
+		bg('python3 /usr/libexec/switchyard-ssdp.py ' + shq(addr[0].address) + ' ' + int(addr[0].mask));
+	let ssdp = js('cat /tmp/switchyard-ssdp.json 2>/dev/null') || {};
+	if (ssdp.at && time() - ssdp.at < 120 && ssdp.devices) {
+		for (let i = 0; i < length(order); i++) {
+			let x = map[order[i]];
+			let d = ssdp.devices[x.i];
+			if (!x.i || !d) continue;
+			if (type(d.server) == 'string') x.ssdp = substr(d.server, 0, 120);
+			if (type(d.types) == 'array') x.ssdpTypes = d.types;
+		}
+	}
 	let hosts = js("ubus -t 2 call umdns hosts '{\"array\":true}' 2>/dev/null") || {};
 	let services = js("ubus -t 2 call umdns browse '{\"array\":true}' 2>/dev/null") || {};
 	let byIP = {};
@@ -1240,6 +1269,12 @@ function kick(a) {
 	if (!attempted) return err('Device is not associated with a local access point. It may be offline, wired or behind another AP.');
 	if (!hit) return err('Access point refused the disconnect.');
 	if (verified != attempted) return { ok: true, mac: mac, from: hit, verified: false };
+	for (let i = 0; i < length(ifs); i++) {
+		let h = apClients(ifs[i].ifname);
+		if (h == null) return { ok: true, mac: mac, from: hit, verified: false };
+		for (let k in h)
+			if (lc(k) == mac && h[k].assoc != false) return { ok: true, mac: mac, from: hit, verified: false };
+	}
 	return { ok: true, mac: mac, from: hit, verified: true };
 }
 

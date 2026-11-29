@@ -37,6 +37,10 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Check discovery helper
+        run: |
+          python3 scripts/test_discovery.py
+          sh -n router/install.sh
       - name: Refresh IEEE vendor registry
         run: python3 scripts/refresh_oui.py
 

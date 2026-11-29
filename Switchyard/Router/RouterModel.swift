@@ -85,7 +85,7 @@ final class RouterModel: ObservableObject {
     }
 
     func loadClients() async {
-        do { clients = try decodeJSON(RClients.self, try await link.call("clients")) }
+        do { clients = try decodeJSON(RClients.self, try await link.call("clients", timeout: 30)) }
         catch { say(error.localizedDescription) }
     }
 
@@ -131,7 +131,7 @@ final class RouterModel: ObservableObject {
     }
 
     func kick(_ c: RClient) async {
-        if let result = await run("c-" + c.m, "kick", ["mac": c.m], timeout: 20) {
+        if let result = await run("c-" + c.m, "kick", ["mac": c.m], timeout: 30) {
             let count = result["from"] as? Int ?? 0
             if result["verified"] as? Bool == true {
                 say("Wi-Fi disconnection verified.")

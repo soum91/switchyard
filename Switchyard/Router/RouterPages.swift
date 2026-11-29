@@ -8,7 +8,7 @@ struct ClientsView: View {
     @State private var search = ""
     @State private var renaming: String?
 
-    private func title(_ c: RClient) -> String { names.title(host: c.n, mac: c.m, ip: c.i, mdns: c.mdns, model: c.model, services: c.services ?? []) }
+    private func title(_ c: RClient) -> String { names.title(host: c.n, mac: c.m, ip: c.i, mdns: c.discoveryName, model: c.discoveryModel, services: c.discoveryServices, inferredVendor: c.fvendor, inferredClass: c.fclass) }
 
     private var online: [RClient] {
         let all = model.clients?.c ?? []
@@ -60,7 +60,7 @@ struct ClientsView: View {
                 }
                 Text([c.i, c.bandLabel, RFmt.linkRate(c.r)].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
-                if let note = names.note(host: c.n, mac: c.m, mdns: c.mdns, model: c.model, services: c.services ?? []) {
+                if let note = names.note(host: c.n, mac: c.m, mdns: c.discoveryName, model: c.discoveryModel, services: c.discoveryServices, inferredVendor: c.fvendor, inferredClass: c.fclass, ssdp: c.ssdp) {
                     Text(note).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Text(c.m.uppercased()).font(.caption2.monospaced()).foregroundStyle(.tertiary)

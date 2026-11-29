@@ -40,6 +40,24 @@ grep -q "switchyard" /tmp/switchyard.uc || die "the plugin download looks wrong"
 mv /tmp/switchyard.uc /usr/share/rpcd/ucode/switchyard
 mv /tmp/switchyard.json /usr/share/rpcd/acl.d/switchyard.json
 
+# Install the optional discovery helper without pulling large dependencies.
+mkdir -p /usr/libexec
+if wget -qO /tmp/switchyard-ssdp.py "$BASE/ssdp.py"; then
+	mv /tmp/switchyard-ssdp.py /usr/libexec/switchyard-ssdp.py
+fi
+if [ "$1" = "--with-discovery" ]; then
+	say "Adding optional discovery packages (availability varies by OpenWrt release)"
+	pkg_add umdns || say "umdns unavailable"
+	pkg_add ufp || say "ufp unavailable"
+	pkg_add ufp-neigh || say "ufp-neigh unavailable"
+	pkg_add python3 || say "Python unavailable; SSDP disabled"
+	for svc in umdns ufp; do
+		if [ -x "/etc/init.d/$svc" ]; then
+			"/etc/init.d/$svc" enable
+			"/etc/init.d/$svc" start
+		fi
+	done
+fi
 /etc/init.d/rpcd restart
 sleep 2
 if ubus call switchyard version >/dev/null 2>&1; then
