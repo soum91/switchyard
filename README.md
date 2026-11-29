@@ -21,3 +21,9 @@ It installs a small rpcd plugin (`router/switchyard`, ucode) and its permissions
 ## Builds
 
 Every push to `main` builds an unsigned IPA (`Switchyard-<version>-build-<n>.ipa`) and publishes a release with a changelog. Sideloading source: `https://raw.githubusercontent.com/soum91/switchyard/source/source.json`
+
+### Device discovery and router plugin v7
+
+Device identification uses the current IEEE MA-L/MA-M/MA-S registries (refreshed during IPA builds), DHCP names and optional OpenWrt umdns cached service/model metadata. Vendor assignments identify a network adapter registrant, not necessarily a retail product. Private MACs cannot be resolved from their prefix. Nicknames override inferred names. Bonjour metadata is available only when the router has a running umdns service and can see the advertisements; no external device lookup is performed. DHCP option fingerprint and SSDP capture are not yet implemented.
+
+The client list checks hostapd, iwinfo and iw station data and uses bridge forwarding entries only as path evidence. Unknown neighbor types are not labeled wired. Kick checks actual local AP membership and reports verified disconnection separately from an accepted request. Devices behind another AP cannot be disconnected from this router unless that AP is managed separately. Update the router plugin using the existing router/install.sh command to obtain these changes; installing the IPA alone does not upgrade the plugin.

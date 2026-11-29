@@ -58,18 +58,27 @@ struct RClient: Decodable, Equatable, Identifiable {
     var w: String?
     var g: Bool?
     var x: Bool?
+    var mdns: String?
+    var model: String?
+    var services: [String]?
 
     var id: String { m }
     var name: String { (n?.isEmpty == false ? n : nil) ?? i ?? m.uppercased() }
     var blocked: Bool { x == true }
-    var wired: Bool { b == nil || b == "lan" }
+    var wired: Bool { b == "lan" || b == "lan-path" }
+    var wireless: Bool { ["2g", "5g", "6g", "wifi", "2.4GHz", "5GHz", "6GHz"].contains(b ?? "") }
+    // Legacy plugins use "lan" for unclassified neighbors. Let the router check.
+    var canTryKick: Bool { b != nil }
+    var connectionIcon: String { wireless ? "wifi" : b == "lan-path" ? "cable.connector" : "questionmark.circle" }
     var bandLabel: String {
         switch b {
         case "2g": return "2.4 GHz"
         case "5g": return "5 GHz"
         case "6g": return "6 GHz"
-        case "lan", nil: return "Wired"
-        default: return b ?? "Wi-Fi"
+        case "lan-path": return "Wired path"
+        case "lan", "unknown", nil: return "Connection unknown"
+        case "wifi": return "Wi-Fi"
+        default: return b ?? "Connection unknown"
         }
     }
 }

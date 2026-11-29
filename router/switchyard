@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 6;
+const VERSION = 7;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -446,6 +446,104 @@ function restartDns() {
 // ---------------------------------------------------------------------------------------------
 // clients
 
+// hostapd is a separate daemon from rpcd. Prefer its structured association list;
+ // retain driver data for signal/rates and support older hostapd builds.
+function apClients(dev) {
+	let obj = shq('hostapd.' + dev);
+	let h = js('ubus -t 2 call ' + obj + ' get_clients 2>/dev/null');
+	return h && type(h.clients) == 'object' ? h.clients : null;
+}
+
+function stationList(dev) {
+	let out = {};
+	let driver = iwAssoc(dev);
+	for (let i = 0; i < length(driver); i++)
+		out[lc(driver[i].mac)] = driver[i];
+	let raw = lines(sh('iw dev ' + shq(dev) + ' station dump 2>/dev/null'));
+	let current = null;
+	for (let i = 0; i < length(raw); i++) {
+		let m = match(trim(raw[i]), /^Station ([0-9A-Fa-f:]{17}) /);
+		if (m) {
+			let mac = lc(m[1]);
+			current = out[mac] || { mac: mac };
+			out[mac] = current;
+		}
+		else if (current) {
+			m = match(trim(raw[i]), /^signal:[[:space:]]+(-?[0-9]+)/);
+			if (m && current.signal == null) current.signal = num(m[1]);
+		}
+	}
+	let h = apClients(dev);
+	if (h != null) {
+		for (let mac in h) {
+			if (!match(lc(mac), MAC_RE) || h[mac].assoc == false) continue;
+			let k = lc(mac);
+			let s = out[k] || { mac: k };
+			if (s.signal == null && h[mac].signal != null) s.signal = h[mac].signal;
+			out[k] = s;
+		}
+	}
+	return out;
+}
+
+// Include APs exposed by hostapd even if netifd omitted their interface.
+function clientAPs() {
+	let ifs = wifiIfaces(wirelessStatus());
+	let out = [];
+	let seen = {};
+	for (let i = 0; i < length(ifs); i++) {
+		if (ifs[i].mode != 'ap' || !ifs[i].ifname) continue;
+		push(out, ifs[i]);
+		seen[ifs[i].ifname] = true;
+	}
+	let objects = lines(sh("ubus list 'hostapd.*' 2>/dev/null"));
+	for (let i = 0; i < length(objects); i++) {
+		let m = match(trim(objects[i]), /^hostapd[.]([a-zA-Z0-9_.-]+)$/);
+		if (m && !seen[m[1]]) {
+			push(out, { ifname: m[1], mode: 'ap', band: 'wifi' });
+			seen[m[1]] = true;
+		}
+	}
+	return out;
+}
+
+// Only associate advertised metadata with a current IP/MAC mapping.
+function enrichClients(map, order) {
+	let hosts = js("ubus -t 2 call umdns hosts '{\"array\":true}' 2>/dev/null") || {};
+	let services = js("ubus -t 2 call umdns browse '{\"array\":true}' 2>/dev/null") || {};
+	let byIP = {};
+	for (let i = 0; i < length(order); i++) {
+		let x = map[order[i]];
+		if (x.i) byIP[x.i] = x;
+	}
+	for (let service in services) {
+		for (let name in services[service]) {
+			let v = services[service][name];
+			if (type(v) != 'object') continue;
+			let ips = asList(v.ipv4);
+			if (v.host && hosts[v.host]) ips = asList(hosts[v.host].ipv4);
+			for (let i = 0; i < length(ips); i++) {
+				let x = byIP[ips[i]];
+				if (!x) continue;
+				if (!x.services) x.services = [];
+				if (index(x.services, service) < 0) push(x.services, service);
+				let txt = {};
+				for (let item in asList(v.txt)) {
+					let fields = split(item, '=', 2);
+					if (length(fields) == 2) txt[fields[0]] = fields[1];
+				}
+				if (service == '_googlecast._tcp' || service == '_airplay._tcp' ||
+				    service == '_companion-link._tcp' || service == '_ipp._tcp' ||
+				    service == '_hap._tcp' || service == '_hap._udp') {
+					let model = txt.model || txt.rpMd || txt.am || txt.md || txt.ty;
+					if (model && !x.model) x.model = substr(model, 0, 120);
+					if (!x.mdns) x.mdns = substr(txt.fn || name, 0, 120);
+				}
+			}
+		}
+	}
+}
+
 function clientList(c) {
 	let leases = {};
 	let ls = lines(readfile('/tmp/dhcp.leases'));
@@ -459,25 +557,23 @@ function clientList(c) {
 	let order = [];
 	let get = function(mac) {
 		if (!map[mac]) {
-			map[mac] = { m: mac, b: 'lan' };
+			map[mac] = { m: mac, b: 'unknown' };
 			push(order, mac);
 		}
 		return map[mac];
 	};
 
-	let ws = wirelessStatus();
-	let ifs = wifiIfaces(ws);
+	let ifs = clientAPs();
 	for (let i = 0; i < length(ifs); i++) {
-		if (ifs[i].mode != 'ap' || !ifs[i].ifname)
-			continue;
-		let res = iwAssoc(ifs[i].ifname);
-		for (let k = 0; k < length(res); k++) {
-			let x = get(lc(res[k].mac));
+		let res = stationList(ifs[i].ifname);
+		for (let mac in res) {
+			let s = res[mac];
+			let x = get(mac);
 			x.b = ifs[i].band || 'wifi';
-			x.s = res[k].signal;
-			x.r = (res[k].rx && res[k].rx.rate) ? res[k].rx.rate : null;
-			x.t = (res[k].tx && res[k].tx.rate) ? res[k].tx.rate : null;
-			x.a = res[k].inactive;
+			x.s = s.signal;
+			x.r = (s.rx && s.rx.rate) ? s.rx.rate : null;
+			x.t = (s.tx && s.tx.rate) ? s.tx.rate : null;
+			x.a = s.inactive;
 			x.w = ifs[i].ssid;
 			if (ifs[i].guest)
 				x.g = true;
@@ -497,6 +593,18 @@ function clientList(c) {
 			x.g = true;
 	}
 
+	// A bridge neighbor is not proof of Ethernet. A physical LAN port is
+	// evidence of a wired path, but could still lead to an external AP.
+	let fdb = lines(sh('bridge fdb show 2>/dev/null'));
+	for (let i = 0; i < length(fdb); i++) {
+		let m = match(fdb[i], /^([0-9A-Fa-f:]{17}) dev ([^ ]+) (.*)$/);
+		if (!m || match(m[3], /permanent|self|static/) || !match(m[3], /master/)) continue;
+		let x = map[lc(m[1])];
+		if (!x || x.b != 'unknown') continue;
+		for (let k = 0; k < length(ifs); k++)
+			if (ifs[k].ifname == m[2]) x.b = ifs[k].band || 'wifi';
+		if (x.b == 'unknown' && match(m[2], /^(lan[0-9]+|eth[0-9]+([.][0-9]+)?)$/)) x.b = 'lan-path';
+	}
 	let blocked = {};
 	c.foreach('firewall', 'rule', function(s) {
 		if (substr(s['.name'], 0, 5) == 'sy_b_' && s.src_mac)
@@ -517,6 +625,7 @@ function clientList(c) {
 			x.x = true;
 		push(out, x);
 	}
+	enrichClients(map, order);
 
 	let offline = [];
 	for (let mac in blocked) {
@@ -1103,19 +1212,35 @@ function scan(a) {
 
 function kick(a) {
 	let mac = lc(a.mac || '');
-	if (!match(mac, MAC_RE))
-		return err('Bad MAC address.');
-	let ban = a.ban ? a.ban : 30000;
-	let ifs = wifiIfaces(wirelessStatus());
+	if (!match(mac, MAC_RE)) return err('Bad MAC address.');
+	let ban = a.ban ? int(a.ban) : 30000;
+	if (ban < 0 || ban > 60000) return err('Bad ban duration.');
+	let ifs = clientAPs();
 	let hit = 0;
+	let verified = 0;
+	let attempted = 0;
 	for (let i = 0; i < length(ifs); i++) {
-		if (ifs[i].mode != 'ap' || !ifs[i].ifname)
-			continue;
-		let r = system("ubus call hostapd." + ifs[i].ifname + " del_client '{\"addr\":\"" + mac + "\",\"reason\":5,\"deauth\":true,\"ban_time\":" + ban + "}' >/dev/null 2>&1");
-		if (r == 0)
-			hit++;
+		let dev = ifs[i].ifname;
+		let stations = stationList(dev);
+		if (!stations[mac]) continue;
+		attempted++;
+		let obj = shq('hostapd.' + dev);
+		let payload = shq(sprintf('{"addr":"%s","reason":5,"deauth":true,"ban_time":%d}', mac, ban));
+		let r = system('ubus -t 2 call ' + obj + ' del_client ' + payload + ' >/dev/null 2>&1');
+		if (r != 0) continue;
+		hit++;
+		let after = apClients(dev);
+		if (after != null) {
+			let present = false;
+			for (let k in after)
+				if (lc(k) == mac && after[k].assoc != false) present = true;
+			if (!present) verified++;
+		}
 	}
-	return { ok: true, mac: mac, from: hit };
+	if (!attempted) return err('Device is not associated with a local access point. It may be offline, wired or behind another AP.');
+	if (!hit) return err('Access point refused the disconnect.');
+	if (verified != attempted) return { ok: true, mac: mac, from: hit, verified: false };
+	return { ok: true, mac: mac, from: hit, verified: true };
 }
 
 function block(a) {

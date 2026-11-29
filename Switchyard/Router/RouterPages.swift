@@ -8,7 +8,7 @@ struct ClientsView: View {
     @State private var search = ""
     @State private var renaming: String?
 
-    private func title(_ c: RClient) -> String { names.title(host: c.n, mac: c.m, ip: c.i) }
+    private func title(_ c: RClient) -> String { names.title(host: c.n, mac: c.m, ip: c.i, mdns: c.mdns, model: c.model, services: c.services ?? []) }
 
     private var online: [RClient] {
         let all = model.clients?.c ?? []
@@ -17,7 +17,7 @@ struct ClientsView: View {
                 || ($0.i ?? "").contains(search) || $0.m.contains(search.lowercased())
         }
         return f.sorted { a, b in
-            if a.wired != b.wired { return !a.wired }
+            if a.wireless != b.wireless { return a.wireless }
             return title(a).localizedCaseInsensitiveCompare(title(b)) == .orderedAscending
         }
     }
@@ -25,7 +25,7 @@ struct ClientsView: View {
     var body: some View {
         List {
             Section {
-                ForEach(online) { c in row(c) }
+                ForEach(online) { c in row(c, online: true) }
             } header: {
                 Text("\(online.count) online")
             } footer: {
@@ -33,7 +33,7 @@ struct ClientsView: View {
             }
             if let off = model.clients?.off, !off.isEmpty {
                 Section("Blocked, not connected") {
-                    ForEach(off) { c in row(c) }
+                    ForEach(off) { c in row(c, online: false) }
                 }
             }
         }
@@ -47,9 +47,9 @@ struct ClientsView: View {
         .deviceRename($renaming)
     }
 
-    private func row(_ c: RClient) -> some View {
+    private func row(_ c: RClient, online: Bool) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: c.wired ? "cable.connector" : "wifi")
+            Image(systemName: c.connectionIcon)
                 .frame(width: 24)
                 .foregroundStyle(c.blocked ? Theme.bad : Theme.accent)
             VStack(alignment: .leading, spacing: 2) {
@@ -60,19 +60,19 @@ struct ClientsView: View {
                 }
                 Text([c.i, c.bandLabel, RFmt.linkRate(c.r)].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
-                if let note = names.note(host: c.n, mac: c.m) {
+                if let note = names.note(host: c.n, mac: c.m, mdns: c.mdns, model: c.model, services: c.services ?? []) {
                     Text(note).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Text(c.m.uppercased()).font(.caption2.monospaced()).foregroundStyle(.tertiary)
             }
             Spacer()
             if model.busy.contains("c-" + c.m) { ProgressView() }
-            else if !c.wired { SignalBars(bars: RFmt.bars(c.s)) }
+            else if c.wireless { SignalBars(bars: RFmt.bars(c.s)) }
         }
         .swipeActions(edge: .trailing) {
             Button(c.blocked ? "Unblock" : "Block") { Task { await model.block(c, !c.blocked) } }
                 .tint(c.blocked ? Theme.good : Theme.bad)
-            if !c.wired {
+            if online {
                 Button("Kick") { Task { await model.kick(c) } }.tint(.orange)
             }
         }

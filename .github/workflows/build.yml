@@ -37,6 +37,9 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Refresh IEEE vendor registry
+        run: python3 scripts/refresh_oui.py
+
       - name: Generate project
         run: xcodegen generate
 

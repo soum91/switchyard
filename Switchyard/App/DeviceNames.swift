@@ -63,21 +63,53 @@ final class DeviceNames: ObservableObject {
     }
 
     /// What to show as the device's name.
-    func title(host: String?, mac: String, ip: String?) -> String {
+    private func usable(_ value: String?) -> String? {
+        guard let s = value?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty, s != "*" else { return nil }
+        return s
+    }
+
+    func category(host: String?, mac: String, mdns: String? = nil, model: String? = nil, services: [String] = []) -> String? {
+        let info = [host, mdns, model].compactMap { $0 }.joined(separator: " ").lowercased()
+        let vendor = Self.vendor(mac)?.lowercased() ?? ""
+        if info.contains("homepod") || info.contains("audioaccessory") { return "HomePod" }
+        if info.contains("iphone") { return "iPhone" }
+        if info.contains("ipad") { return "iPad" }
+        if info.contains("applewatch") || info.contains("apple watch") { return "Apple Watch" }
+        if info.contains("macbook") { return "MacBook" }
+        if info.contains("appletv") || info.contains("apple tv") { return "Apple TV" }
+        if info.contains("esp32") || info.hasPrefix("esp_") { return "ESP / IoT device" }
+        if services.contains("_ipp._tcp") || services.contains("_printer._tcp") { return "Printer" }
+        if services.contains("_googlecast._tcp") { return "Cast-capable device" }
+        if services.contains("_hap._tcp") || services.contains("_hap._udp") { return "HomeKit accessory" }
+        if info.contains("android") { return "Android device" }
+        if vendor.contains("espressif") || vendor.contains("tuya") { return "IoT device (likely)" }
+        if services.contains("_airplay._tcp") { return "AirPlay device" }
+        return nil
+    }
+
+    func title(host: String?, mac: String, ip: String?, mdns: String? = nil, model: String? = nil, services: [String] = []) -> String {
         if let n = nickname(mac) { return n }
-        if let h = host?.trimmingCharacters(in: .whitespaces), !h.isEmpty, h != "*" { return h }
+        if let h = usable(host) { return h }
+        if let h = usable(mdns) { return h }
+        if let m = usable(model) { return m }
+        if let kind = category(host: host, mac: mac, mdns: mdns, model: model, services: services) { return kind }
         if let v = Self.vendor(mac) { return v }
-        if Self.isPrivate(mac) { return "Private address" }
+        if Self.isPrivate(mac) { return "Unknown device" }
         if let ip, !ip.isEmpty { return ip }
         return mac.uppercased()
     }
 
     /// A short note under the name saying where the guess came from, or nil when the name speaks for itself.
-    func note(host: String?, mac: String) -> String? {
-        let named = nickname(mac) != nil || !(host?.trimmingCharacters(in: .whitespaces).isEmpty ?? true)
-        if let v = Self.vendor(mac) { return named ? v : "Made by \(v) (guessed from its MAC)" }
-        if Self.isPrivate(mac) { return named ? nil : "Phone or laptop using a private Wi-Fi address; the maker can't be told" }
-        return nil
+    func note(host: String?, mac: String, mdns: String? = nil, model: String? = nil, services: [String] = []) -> String? {
+        var parts: [String] = []
+        if let v = Self.vendor(mac) { parts.append("MAC vendor: " + v) }
+        if let kind = category(host: host, mac: mac, mdns: mdns, model: model, services: services) {
+            parts.append("Type: " + kind)
+        }
+        if let m = usable(model) { parts.append("Advertised model: " + m) }
+        if Self.isPrivate(mac) { parts.append("Private MAC; vendor not encoded") }
+        if usable(mdns) != nil { parts.append("Bonjour") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 

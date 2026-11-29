@@ -131,7 +131,16 @@ final class RouterModel: ObservableObject {
     }
 
     func kick(_ c: RClient) async {
-        await run("c-" + c.m, "kick", ["mac": c.m], done: "\(DeviceNames.shared.title(host: c.n, mac: c.m, ip: c.i)) kicked off Wi-Fi.")
+        if let result = await run("c-" + c.m, "kick", ["mac": c.m], timeout: 20) {
+            let count = result["from"] as? Int ?? 0
+            if result["verified"] as? Bool == true {
+                say("Wi-Fi disconnection verified.")
+            } else if count > 0 {
+                say("Disconnect requested; not verified. Refresh to check.")
+            } else {
+                say("No access point confirmed the disconnect. Update the router plugin.")
+            }
+        }
         await loadClients()
     }
 
