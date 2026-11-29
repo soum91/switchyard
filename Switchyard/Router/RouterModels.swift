@@ -67,6 +67,21 @@ struct RClient: Decodable, Equatable, Identifiable {
     var fname: String?
     var ssdp: String?
     var ssdpTypes: [String]?
+    var evidence: String?
+    var ap: String?
+    var port: String?
+    var bridge: String?
+    var neighbor: String?
+
+    var evidenceLabel: String {
+        switch evidence {
+        case "associated": return "Associated with this AP"
+        case "driver": return "Driver entry; association unverified"
+        case "upstream": return "Seen via uplink"
+        case "neighbor": return neighbor == "REACHABLE" ? "Reachable neighbor; attachment unknown" : "Cached neighbor; not confirmed online"
+        default: return "Legacy discovery; not verified"
+        }
+    }
 
     var discoveryName: String? { mdns ?? fname }
     var discoveryModel: String? { model ?? fmodel }
@@ -96,6 +111,9 @@ struct RClient: Decodable, Equatable, Identifiable {
 struct RClients: Decodable, Equatable {
     var c: [RClient]?
     var off: [RClient]?
+    var observed: [RClient]?
+    var snapshot: Double?
+    var v: Int?
 }
 
 struct RWifi: Decodable, Equatable {

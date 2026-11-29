@@ -11,6 +11,9 @@ final class RouterModel: ObservableObject {
     @Published var down: Double?
     @Published var up: Double?
     @Published var clients: RClients?
+    @Published var clientsUpdated: Date?
+    @Published var clientError: String?
+    private var loadingClients = false
     @Published var wifi: RWifi?
     @Published var domains: RDomains?
     @Published var sys: RSys?
@@ -85,8 +88,17 @@ final class RouterModel: ObservableObject {
     }
 
     func loadClients() async {
-        do { clients = try decodeJSON(RClients.self, try await link.call("clients", timeout: 30)) }
-        catch { say(error.localizedDescription) }
+        guard !loadingClients else { return }
+        loadingClients = true
+        defer { loadingClients = false }
+        do {
+            let response = try await link.call("clients", [:], timeout: 30)
+            clients = try decodeJSON(RClients.self, response)
+            clientsUpdated = Date()
+            clientError = nil
+        } catch {
+            if !Task.isCancelled { clientError = error.localizedDescription }
+        }
     }
 
     func loadWifi() async {

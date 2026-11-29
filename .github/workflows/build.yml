@@ -59,8 +59,9 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION=$BUILD \
-            build | tee build.log | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Build/Products/Release-iphoneos/Switchyard.app
+            build | tee build.log
+          grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" build.log || true
+          test -f build/Build/Products/Release-iphoneos/Switchyard.app/Switchyard
 
       - name: Publish build log
         if: always()

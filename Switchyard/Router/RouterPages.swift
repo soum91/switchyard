@@ -10,30 +10,56 @@ struct ClientsView: View {
 
     private func title(_ c: RClient) -> String { names.title(host: c.n, mac: c.m, ip: c.i, mdns: c.discoveryName, model: c.discoveryModel, services: c.discoveryServices, inferredVendor: c.fvendor, inferredClass: c.fclass) }
 
-    private var online: [RClient] {
-        let all = model.clients?.c ?? []
+    private func filtered(_ all: [RClient]) -> [RClient] {
         let f = search.isEmpty ? all : all.filter {
             title($0).localizedCaseInsensitiveContains(search) || ($0.n ?? "").localizedCaseInsensitiveContains(search)
                 || ($0.i ?? "").contains(search) || $0.m.contains(search.lowercased())
         }
-        return f.sorted { a, b in
-            if a.wireless != b.wireless { return a.wireless }
-            return title(a).localizedCaseInsensitiveCompare(title(b)) == .orderedAscending
-        }
+        return f.sorted { title($0).localizedCaseInsensitiveCompare(title($1)) == .orderedAscending }
+    }
+
+    private var confirmed: [RClient] {
+        (model.clients?.c ?? []).filter { $0.evidence == "associated" }
+    }
+
+    private var observed: [RClient] {
+        (model.clients?.observed ?? []) + (model.clients?.c ?? []).filter { $0.evidence != "associated" }
     }
 
     var body: some View {
         List {
+            if model.clientError != nil {
+                Section { Text("Refresh failed: " + (model.clientError ?? "")).foregroundStyle(.orange) }
+            }
+            if let stamp = model.clientsUpdated {
+                Section {
+                    LabeledContent("Last successful refresh", value: stamp.formatted(date: .omitted, time: .standard))
+                    if model.clientError != nil { Text("Showing previous snapshot, not live status.").font(.caption) }
+                    if (model.clients?.v ?? 0) < 9 {
+                        Text("Update router plugin to v9 for verified client counts.").font(.caption).foregroundStyle(.orange)
+                    }
+                }
+            }
             Section {
-                ForEach(online) { c in row(c, online: true) }
+                ForEach(filtered(confirmed)) { c in row(c, online: true) }
+                if confirmed.isEmpty { Text("No confirmed local Wi-Fi associations").foregroundStyle(.secondary) }
             } header: {
-                Text("\(online.count) online")
+                Text("\(confirmed.count) directly associated")
             } footer: {
-                Text("Swipe a device to kick it off Wi-Fi or cut its internet. A blocked device stays on the network but can't get out.")
+                Text("Only current hostapd associations on this router's APs. An extender is counted as one station; downstream devices are not included unless they associate directly.")
+            }
+            if !observed.isEmpty {
+                Section {
+                    ForEach(filtered(observed)) { c in row(c, online: false, observed: true) }
+                } header: {
+                    Text("\(observed.count) other / unverified")
+                } footer: {
+                    Text("Driver records, shared-network neighbors, upstream devices and cached entries are not counted as connected clients.")
+                }
             }
             if let off = model.clients?.off, !off.isEmpty {
-                Section("Blocked, not connected") {
-                    ForEach(off) { c in row(c, online: false) }
+                Section("Blocked, not seen") {
+                    ForEach(filtered(off)) { c in row(c, online: false) }
                 }
             }
         }
@@ -42,12 +68,17 @@ struct ClientsView: View {
         .navigationTitle("Devices")
         .searchable(text: $search)
         .refreshable { await model.loadClients() }
-        .task { await model.loadClients() }
+        .task {
+            while !Task.isCancelled {
+                await model.loadClients()
+                do { try await Task.sleep(for: .seconds(8)) } catch { break }
+            }
+        }
         .overlay(alignment: .bottom) { RouterToast(text: model.toast) }
         .deviceRename($renaming)
     }
 
-    private func row(_ c: RClient, online: Bool) -> some View {
+    private func row(_ c: RClient, online: Bool, observed: Bool = false) -> some View {
         HStack(spacing: 12) {
             Image(systemName: c.connectionIcon)
                 .frame(width: 24)
@@ -60,6 +91,10 @@ struct ClientsView: View {
                 }
                 Text([c.i, c.bandLabel, RFmt.linkRate(c.r)].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
+                if online || observed {
+                    Text([c.evidenceLabel, c.w, c.ap ?? c.port, c.neighbor].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
                 if let note = names.note(host: c.n, mac: c.m, mdns: c.discoveryName, model: c.discoveryModel, services: c.discoveryServices, inferredVendor: c.fvendor, inferredClass: c.fclass, ssdp: c.ssdp) {
                     Text(note).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                 }
@@ -70,9 +105,11 @@ struct ClientsView: View {
             else if c.wireless { SignalBars(bars: RFmt.bars(c.s)) }
         }
         .swipeActions(edge: .trailing) {
-            Button(c.blocked ? "Unblock" : "Block") { Task { await model.block(c, !c.blocked) } }
-                .tint(c.blocked ? Theme.good : Theme.bad)
-            if online {
+            if c.blocked || (online && model.clientError == nil) {
+                Button(c.blocked ? "Unblock" : "Block") { Task { await model.block(c, !c.blocked) } }
+                    .tint(c.blocked ? Theme.good : Theme.bad)
+            }
+            if model.clientError == nil && (online || (observed && c.evidence == "driver")) {
                 Button("Kick") { Task { await model.kick(c) } }.tint(.orange)
             }
         }

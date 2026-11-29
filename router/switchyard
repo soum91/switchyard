@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 8;
+const VERSION = 9;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -395,7 +395,7 @@ function manualDomains(file) {
 	let ls = split(s, '\n');
 	for (let i = 0; i < length(ls); i++) {
 		let m = match(ls[i], /^address=\/([^\/]+)\//);
-		if (m && !seen[m[1]]) {
+		if (m && !seen[m[1]] && !uplinks[m[1]]) {
 			seen[m[1]] = true;
 			push(out, m[1]);
 		}
@@ -475,14 +475,22 @@ function stationList(dev) {
 	}
 	let h = apClients(dev);
 	if (h != null) {
+		// An empty successful hostapd reply is authoritative. Never union
+		// stale driver rows back into the associated list.
+		let confirmed = {};
 		for (let mac in h) {
-			if (!match(lc(mac), MAC_RE) || h[mac].assoc == false) continue;
+			let entry = h[mac];
+			if (!match(lc(mac), MAC_RE) || entry.assoc != true) continue;
 			let k = lc(mac);
 			let s = out[k] || { mac: k };
-			if (s.signal == null && h[mac].signal != null) s.signal = h[mac].signal;
-			out[k] = s;
+			if (s.signal == null && entry.signal != null) s.signal = entry.signal;
+			s.source = 'hostapd';
+			confirmed[k] = s;
 		}
+		return confirmed;
 	}
+	// Driver-only data is useful, but cannot establish hostapd membership.
+	for (let mac in out) out[mac].source = 'driver';
 	return out;
 }
 
@@ -491,6 +499,9 @@ function clientAPs() {
 	let ifs = wifiIfaces(wirelessStatus());
 	let out = [];
 	let seen = {};
+	let uplinks = {};
+	for (let i = 0; i < length(ifs); i++)
+		if (ifs[i].mode != 'ap' && ifs[i].ifname) uplinks[ifs[i].ifname] = true;
 	for (let i = 0; i < length(ifs); i++) {
 		if (ifs[i].mode != 'ap' || !ifs[i].ifname) continue;
 		push(out, ifs[i]);
@@ -578,7 +589,7 @@ function clientList(c) {
 	let ls = lines(readfile('/tmp/dhcp.leases'));
 	for (let i = 0; i < length(ls); i++) {
 		let f = split(ls[i], ' ');
-		if (length(f) >= 4)
+		if (length(f) >= 4 && (num(f[0]) == 0 || num(f[0]) > time()))
 			leases[lc(f[1])] = { ip: f[2], name: f[3] == '*' ? null : f[3] };
 	}
 
@@ -593,11 +604,18 @@ function clientList(c) {
 	};
 
 	let ifs = clientAPs();
+	let uplinks = {};
+	let topology = wifiIfaces(wirelessStatus());
+	for (let i = 0; i < length(topology); i++)
+		if (topology[i].mode != 'ap' && topology[i].ifname) uplinks[topology[i].ifname] = true;
 	for (let i = 0; i < length(ifs); i++) {
 		let res = stationList(ifs[i].ifname);
 		for (let mac in res) {
 			let s = res[mac];
 			let x = get(mac);
+			if (x.evidence == 'associated' && s.source != 'hostapd') continue;
+			x.evidence = s.source == 'hostapd' ? 'associated' : 'driver';
+			x.ap = ifs[i].ifname;
 			x.b = ifs[i].band || 'wifi';
 			x.s = s.signal;
 			x.r = (s.rx && s.rx.rate) ? s.rx.rate : null;
@@ -617,7 +635,15 @@ function clientList(c) {
 		if (match(m[4], /FAILED|INCOMPLETE/))
 			continue;
 		let x = get(lc(m[3]));
-		x.i = m[1];
+		// Prefer the IP on a reachable neighbor over stale alternate IPs.
+		let state = match(m[4], /(REACHABLE|STALE|DELAY|PROBE|PERMANENT|NOARP)/);
+		let nstate = state ? state[1] : 'UNKNOWN';
+		if (!x.i || (x.neighbor != 'REACHABLE' && nstate == 'REACHABLE')) {
+			x.i = m[1];
+			x.neighbor = nstate;
+			x.bridge = m[2];
+		}
+		if (!x.evidence) x.evidence = 'neighbor';
 		if (m[2] == 'br-' + GUEST)
 			x.g = true;
 	}
@@ -629,10 +655,16 @@ function clientList(c) {
 		let m = match(fdb[i], /^([0-9A-Fa-f:]{17}) dev ([^ ]+) (.*)$/);
 		if (!m || match(m[3], /permanent|self|static/) || !match(m[3], /master/)) continue;
 		let x = map[lc(m[1])];
-		if (!x || x.b != 'unknown') continue;
-		for (let k = 0; k < length(ifs); k++)
-			if (ifs[k].ifname == m[2]) x.b = ifs[k].band || 'wifi';
-		if (x.b == 'unknown' && match(m[2], /^(lan[0-9]+|eth[0-9]+([.][0-9]+)?)$/)) x.b = 'lan-path';
+		if (!x || x.evidence == 'associated' || x.evidence == 'driver') continue;
+		x.port = m[2];
+		if (uplinks[m[2]]) {
+			x.evidence = 'upstream';
+			x.b = 'unknown';
+		}
+		else if (x.evidence != 'upstream' && match(m[2], /^(lan[0-9]+|eth[0-9]+([.][0-9]+)?)$/)) {
+			x.b = 'lan-path';
+		}
+		// FDB entries are learned paths, never proof of association.
 	}
 	let blocked = {};
 	c.foreach('firewall', 'rule', function(s) {
@@ -663,7 +695,15 @@ function clientList(c) {
 		let l = leases[mac];
 		push(offline, { m: mac, n: l ? l.name : null, i: l ? l.ip : null, x: true });
 	}
-	return { c: out, off: offline };
+	// Keep c compatible for older clients but only include hostapd-confirmed
+	// associations. Other observations are separate and never counted online.
+	let direct = [];
+	let observed = [];
+	for (let i = 0; i < length(out); i++) {
+		if (out[i].evidence == 'associated') push(direct, out[i]);
+		else push(observed, out[i]);
+	}
+	return { c: direct, observed: observed, off: offline, snapshot: time(), v: VERSION };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1262,7 +1302,7 @@ function kick(a) {
 		if (after != null) {
 			let present = false;
 			for (let k in after)
-				if (lc(k) == mac && after[k].assoc != false) present = true;
+				if (lc(k) == mac && after[k].assoc == true) present = true;
 			if (!present) verified++;
 		}
 	}
@@ -1273,7 +1313,7 @@ function kick(a) {
 		let h = apClients(ifs[i].ifname);
 		if (h == null) return { ok: true, mac: mac, from: hit, verified: false };
 		for (let k in h)
-			if (lc(k) == mac && h[k].assoc != false) return { ok: true, mac: mac, from: hit, verified: false };
+			if (lc(k) == mac && h[k].assoc == true) return { ok: true, mac: mac, from: hit, verified: false };
 	}
 	return { ok: true, mac: mac, from: hit, verified: true };
 }
