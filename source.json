@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.0.30",
+          "buildVersion": "30",
+          "date": "2026-11-29T18:16:07Z",
+          "localizedDescription": "- Separate verified local AP associations from cached/upstream neighbors; refresh client list and fix CI compile failure (7dc939e)\n- Add optional DHCP/Wi-Fi fingerprinting and LAN SSDP discovery; verify across all APs (6367035)\n- Fix client association classification and verify Kick; refresh IEEE vendor data and infer Bonjour device types (55c6dff)\n- docs: require mandatory picker contract in Claude instructions [skip ci] (bbee9a6)\n- docs: require end-to-end picker regression verification [skip ci] (666f255)\n- docs: record factual changes for build-27 [skip ci] (6823d14)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-30/Switchyard-1.0.0-build-30.ipa",
+          "size": 1600017,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.0.27",
           "buildVersion": "27",
           "date": "2026-11-14T21:21:37Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-4/Switchyard-1.0.0-build-4.ipa",
           "size": 684269,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.3",
-          "buildVersion": "3",
-          "date": "2026-10-30T19:24:19Z",
-          "localizedDescription": "- Lights Out: OpenWrt package (luci-app-lightsout) for a router light schedule that survives reboots (2ea8dbc)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-3/Switchyard-1.0.0-build-3.ipa",
-          "size": 682378,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.0.27",
-      "versionDate": "2026-11-14T21:21:37Z",
-      "versionDescription": "- Devices: guess the maker from the MAC address, flag private Wi-Fi addresses, and add per-device nicknames (207f93c)\n- docs: record factual changes for build-26 [skip ci] (5fb39ec)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-27/Switchyard-1.0.0-build-27.ipa",
-      "size": 1447476,
+      "version": "1.0.0.30",
+      "versionDate": "2026-11-29T18:16:07Z",
+      "versionDescription": "- Separate verified local AP associations from cached/upstream neighbors; refresh client list and fix CI compile failure (7dc939e)\n- Add optional DHCP/Wi-Fi fingerprinting and LAN SSDP discovery; verify across all APs (6367035)\n- Fix client association classification and verify Kick; refresh IEEE vendor data and infer Bonjour device types (55c6dff)\n- docs: require mandatory picker contract in Claude instructions [skip ci] (bbee9a6)\n- docs: require end-to-end picker regression verification [skip ci] (666f255)\n- docs: record factual changes for build-27 [skip ci] (6823d14)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-30/Switchyard-1.0.0-build-30.ipa",
+      "size": 1600017,
       "appPermissions": {}
     }
   ],
