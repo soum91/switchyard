@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 10;
+const VERSION = 11;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -1208,10 +1208,8 @@ function setLedSchedule(a) {
 function setNetwatch(a) {
 	let ls = filter(crontab(), (l) => index(l, 'netwatch') < 0);
 	if (a.on) {
-		let up = upstream(ifaceDump());
-		let gw = up ? up.gw : null;
-		if (gw)
-			push(ls, '* * * * * ping -c1 -W2 ' + gw + ' >/dev/null || echo "$(date) gateway fail" >> ' + NETWATCH);
+			// Resolve the current route at execution time, not when monitoring is enabled.
+		push(ls, '* * * * * gw=$(ip -4 route show default | awk \'$1=="default" && $2=="via" {print $3; exit}\'); [ -z "$gw" ] || ping -c1 -W2 "$gw" >/dev/null || echo "$(date) gateway fail ($gw)" >> ' + NETWATCH);
 		let wn = warpIface(cursor());
 		let hs = wn ? ' $(wg show ' + wn + ' latest-handshakes 2>/dev/null)' : '';
 		push(ls, '* * * * * ping -c1 -W2 1.1.1.1 >/dev/null || echo "$(date) internet fail' + hs + '" >> ' + NETWATCH);
@@ -1266,17 +1264,27 @@ function scan(a) {
 	let ws = wirelessStatus();
 	let ifs = wifiIfaces(ws);
 	let dev = null;
-	for (let i = 0; i < length(ifs); i++)
-		if (ifs[i].radio == a.radio && ifs[i].ifname && !dev)
+	if (!a.radio || !match(a.radio, /^[A-Za-z0-9_]+$/) || cursor().get('wireless', a.radio) != 'wifi-device')
+		return err('No such radio.');
+	// Prefer the associated station: AP-only scan support varies by driver.
+	for (let i = 0; i < length(ifs); i++) {
+		if (ifs[i].radio != a.radio || !ifs[i].ifname)
+			continue;
+		if (!dev || ifs[i].mode == 'sta')
 			dev = ifs[i].ifname;
+		if (ifs[i].mode == 'sta')
+			break;
+	}
 	if (!dev)
 		return err('That radio has no active network to scan with.');
 	let res = iwScan(dev);
+	if (!length(res))
+		return err('No scan results returned by ' + dev + '. Retry when the radio is idle; the driver may refuse an off-channel scan.');
 	let out = [];
 	for (let i = 0; i < length(res); i++)
 		push(out, { s: res[i].ssid, c: res[i].channel, g: res[i].signal, b: res[i].bssid });
 	out = sort(out, (x, y) => (y.g || -200) - (x.g || -200));
-	return { radio: a.radio, nets: length(out) > 50 ? slice(out, 0, 50) : out };
+	return { radio: a.radio, nets: out };
 }
 
 function kick(a) {

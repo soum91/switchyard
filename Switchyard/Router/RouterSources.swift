@@ -323,25 +323,27 @@ struct AddSourceSheet: View {
     @State private var saving = false
 
     private var free: [RUplinks.Radio] { radios.filter { $0.busy == nil } }
+    private var selectedIsFree: Bool { free.contains { $0.sec == radio } }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    if free.isEmpty {
-                        Text("Both radios are already connected upstream. Open Wi-Fi, pick the band you want to use, open its Upstream connection and switch it off, then come back here.")
-                            .font(.footnote)
-                    } else {
-                        Picker("Radio", selection: $radio) {
-                            ForEach(free) { r in Text(r.bandLabel).tag(r.sec) }
+                    Picker("Radio", selection: $radio) {
+                        ForEach(radios) { r in
+                            Text(r.bandLabel + (r.busy == nil ? "" : " (in use)")).tag(r.sec)
                         }
+                    }
+                    if !selectedIsFree {
+                        Text("You can scan this radio without removing its source. To connect a different source, first switch off the current upstream on the Wi-Fi page.")
+                            .font(.footnote)
                     }
                     ForEach(radios.filter { $0.busy != nil }) { r in
                         LabeledContent(r.bandLabel, value: "taken by \(r.busy ?? "an upstream")")
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("Each radio can connect to one source. To use a taken radio, switch its Upstream connection off on the Wi-Fi page first.")
+                    Text("Scan either radio. Connecting another upstream requires a free radio; scans on active radios may briefly affect traffic.")
                 }
                 Section {
                     Button {
@@ -378,18 +380,22 @@ struct AddSourceSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     if saving { ProgressView() } else {
                         Button("Connect") { Task { await add() } }
-                            .disabled(radio.isEmpty || ssid.isEmpty || (!key.isEmpty && key.count < 8))
+                            .disabled(!selectedIsFree || radio.isEmpty || ssid.isEmpty || (!key.isEmpty && key.count < 8))
                     }
                 }
             }
-            .onAppear { if radio.isEmpty { radio = free.first?.sec ?? "" } }
+            .onAppear { if radio.isEmpty { radio = free.first?.sec ?? radios.first?.sec ?? "" } }
+            .onChange(of: radio) { _, _ in scan = [] }
         }
     }
 
     private func runScan() async {
         scanning = true
+        let requestedRadio = radio
+        scan = []
         defer { scanning = false }
-        if let o = await model.run("scan-" + radio, "scan", ["radio": radio], timeout: 20), let s = try? decodeJSON(RScan.self, o) {
+        if let o = await model.run("scan-" + requestedRadio, "scan", ["radio": requestedRadio], timeout: 20),
+           let s = try? decodeJSON(RScan.self, o), radio == requestedRadio {
             scan = s.nets ?? []
         }
     }

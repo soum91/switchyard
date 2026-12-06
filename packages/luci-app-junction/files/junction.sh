@@ -66,7 +66,7 @@ load_cfg() {
 
 facts() {
 	local j
-	UP=0; DEV=; IP=; GW=; SIG=; RATE=; SSID=
+	UP=0; DEV=; IP=; GW=; SIG=; RATE=; SSID=; RTT=
 	j=$(ifstatus "$1" 2>/dev/null) || return 0
 	[ "$(echo "$j" | jsonfilter -e '@.up')" = true ] && UP=1
 	DEV=$(echo "$j" | jsonfilter -e '@.l3_device')
@@ -117,7 +117,7 @@ loss_of() {   # history string of 1/0 -> percent lost
 # one round: look at every source and decide which are usable
 
 check() {
-	local i iface en h ok fails oks low st loss reason w
+	local i iface en h ok fails oks low st loss reason w man ds seen now
 	ROUND=$((ROUND + 1))
 	i=1
 	while [ "$i" -le "$N" ]; do
@@ -127,9 +127,9 @@ check() {
 		if [ "$en" != 1 ]; then
 			st=0; reason=off
 		elif [ "$UP" != 1 ] || [ -z "$IP" ] || [ -z "$GW" ]; then
-			st=0; reason=down; h=; oks=0; fails=0
-			eval "man=\$MAN_$i; ds=\$DS_$i"
-			if [ "$man" = 1 ]; then
+			st=0; reason=down; h=; oks=0; fails=0; low=0
+			eval "man=\$MAN_$i; ds=\$DS_$i; seen=\$SEEN_$i"
+			if [ "$man" = 1 ] && [ "$seen" != 1 ]; then
 				now=$(date +%s)
 				[ -n "$ds" ] || { ds=$now; eval "DS_$i=\$now"; }
 				if [ $((now - ds)) -ge "$GIVEUP" ]; then
@@ -140,7 +140,7 @@ check() {
 				fi
 			fi
 		else
-			eval "DS_$i="
+			eval "DS_$i=; SEEN_$i=1"
 			ensure_table "$i"
 			probe "$IP"
 			h=$(echo "$h$OK" | sed 's/.*\(..........\)$/\1/')
@@ -292,7 +292,9 @@ apply() {
 	# Re-asserted every round: the kernel drops these when a link bounces, and netifd won't put them back.
 	if [ "$best" != 0 ]; then
 		eval "gw=\$GW_$best; dev=\$DEV_$best"
-		ip route replace default via "$gw" dev "$dev" onlink metric 1
+		# Avoid gratuitous route updates while the selected route is unchanged.
+		ip -4 route show default dev "$dev" | grep -F "default via $gw dev $dev " | grep -q 'metric 1\( \|$\)' ||
+			ip route replace default via "$gw" dev "$dev" onlink metric 1
 	elif [ -n "$APPLIED" ]; then
 		ip route del default metric 1 2>/dev/null
 	fi
@@ -317,6 +319,7 @@ table inet junction {
 	}
 }
 EOF
+		[ "$?" = 0 ] || { log "failed to update routing marks; retrying"; return 1; }
 	else
 		nft delete table inet junction 2>/dev/null
 	fi

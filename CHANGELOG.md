@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Router RPC: resolve the gateway on each monitoring run and migrate enabled legacy monitoring during installation; prefer STA scan interface, report empty scans, and remove the 50-BSSID result cap.
+- Junction: keep established managed uplinks eligible for reconnection during prolonged outages, reset stale probe state, avoid redundant primary route writes, and retry failed nftables updates.
+- iOS: allow scanning occupied radios without disconnecting them; expose configured transmit power and removal of a manual cap (hardware and regulatory limits remain active).
+- Router and signed iOS device verification pending.
+
 ## [build-30] - 2026-11-29
 
 ## Verified changes since build-27

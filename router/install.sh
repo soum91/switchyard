@@ -83,6 +83,10 @@ check_rpc() {
 	esac
 }
 if check_rpc version && check_rpc status && check_rpc clients; then
+	# Migrate existing fixed-gateway monitoring only if it was enabled.
+	if grep -v '^[[:space:]]*#' /etc/crontabs/root 2>/dev/null | grep -q 'netwatch'; then
+		ubus call switchyard netwatch '{"on":true}' >/dev/null || say "netwatch migration failed; toggle monitoring off/on in the app"
+	fi
 	rm -rf "$BACKUP"
 	say "installed; version, status and clients RPC checks passed."
 else

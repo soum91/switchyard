@@ -305,6 +305,21 @@ struct WifiView: View {
                 if model.busy.contains("ch-" + r.sec) { ProgressView() }
             }
             HStack {
+                Text("Transmit power")
+                Spacer()
+                Text(r.txpower ?? "Auto / maximum").foregroundStyle(.secondary)
+                if let power = r.txpower, power != "auto", !power.isEmpty {
+                    Button("Use maximum") {
+                        Task {
+                            await model.run("power-" + r.sec, "wifi_set", ["sec": r.sec, "txpower": "auto"], done: "Manual transmit power cap removed. Wi-Fi restarts briefly.")
+                            await model.loadWifi()
+                        }
+                    }
+                    .disabled(model.busy.contains("power-" + r.sec))
+                }
+            }
+            .font(.subheadline)
+            HStack {
                 Button {
                     Task {
                         scanning = r.sec
