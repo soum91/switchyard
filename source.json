@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.0.31",
+          "buildVersion": "31",
+          "date": "2026-12-06T19:29:26Z",
+          "localizedDescription": "- Fix stale gateway monitoring, preserve uplink recovery and expose radio scan/power controls (7c1da8d)\n- Fix dashboard regression: scope uplink filter to AP discovery; validate router RPCs and rollback installer failures (5bb82fc)\n- docs: record factual changes for build-30 [skip ci] (df092a5)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-31/Switchyard-1.0.0-build-31.ipa",
+          "size": 1606600,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.0.30",
           "buildVersion": "30",
           "date": "2026-11-29T18:16:07Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-5/Switchyard-1.0.0-build-5.ipa",
           "size": 686193,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.4",
-          "buildVersion": "4",
-          "date": "2026-10-30T19:29:47Z",
-          "localizedDescription": "- Router dashboard: room for extra cards (kept in step with Keystone) (8b0c1c0)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-4/Switchyard-1.0.0-build-4.ipa",
-          "size": 684269,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.0.30",
-      "versionDate": "2026-11-29T18:16:07Z",
-      "versionDescription": "- Separate verified local AP associations from cached/upstream neighbors; refresh client list and fix CI compile failure (7dc939e)\n- Add optional DHCP/Wi-Fi fingerprinting and LAN SSDP discovery; verify across all APs (6367035)\n- Fix client association classification and verify Kick; refresh IEEE vendor data and infer Bonjour device types (55c6dff)\n- docs: require mandatory picker contract in Claude instructions [skip ci] (bbee9a6)\n- docs: require end-to-end picker regression verification [skip ci] (666f255)\n- docs: record factual changes for build-27 [skip ci] (6823d14)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-30/Switchyard-1.0.0-build-30.ipa",
-      "size": 1600017,
+      "version": "1.0.0.31",
+      "versionDate": "2026-12-06T19:29:26Z",
+      "versionDescription": "- Fix stale gateway monitoring, preserve uplink recovery and expose radio scan/power controls (7c1da8d)\n- Fix dashboard regression: scope uplink filter to AP discovery; validate router RPCs and rollback installer failures (5bb82fc)\n- docs: record factual changes for build-30 [skip ci] (df092a5)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-31/Switchyard-1.0.0-build-31.ipa",
+      "size": 1606600,
       "appPermissions": {}
     }
   ],
