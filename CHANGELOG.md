@@ -1,5 +1,13 @@
 # Changelog
 
+## [junction-build-10] - 2026-12-06
+
+## Verified changes since junction-build-9
+
+- Support anchored upstreams and validated same-channel parallel sources ([`952231a7`](https://github.com/soum91/switchyard/commit/952231a7536f1420e33fde6d3846f3b7ceef45f4); `.github/workflows/build.yml`, `Switchyard/Router/RouterSources.swift`, `packages/luci-app-junction/Makefile`, and 2 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/junction-build-9...junction-build-10)
+
 ## [build-33] - 2026-12-06
 
 ## Verified changes since build-32
