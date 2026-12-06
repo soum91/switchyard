@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.0.33",
+          "buildVersion": "33",
+          "date": "2026-12-06T23:35:22Z",
+          "localizedDescription": "- Support anchored upstreams and validated same-channel parallel sources (952231a)\n- docs: record factual changes for build-32 [skip ci] (90b3d42)\n- docs: record factual changes for junction-build-9 [skip ci] (e33b316)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-33/Switchyard-1.0.0-build-33.ipa",
+          "size": 1624108,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.0.32",
           "buildVersion": "32",
           "date": "2026-12-06T23:30:48Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-7/Switchyard-1.0.0-build-7.ipa",
           "size": 795644,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.6",
-          "buildVersion": "6",
-          "date": "2026-11-06T18:37:16Z",
-          "localizedDescription": "- Junction: use several internet sources at once (OpenWrt package + Sources page) (527ef22)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-6/Switchyard-1.0.0-build-6.ipa",
-          "size": 796136,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.0.32",
-      "versionDate": "2026-12-06T23:30:48Z",
-      "versionDescription": "- Repair source picker and add explicit occupied-radio upstream switching (ac2c43d)\n- docs: record factual changes for junction-build-8 [skip ci] (085806d)\n- docs: record factual changes for build-31 [skip ci] (eabd71f)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-32/Switchyard-1.0.0-build-32.ipa",
-      "size": 1614389,
+      "version": "1.0.0.33",
+      "versionDate": "2026-12-06T23:35:22Z",
+      "versionDescription": "- Support anchored upstreams and validated same-channel parallel sources (952231a)\n- docs: record factual changes for build-32 [skip ci] (90b3d42)\n- docs: record factual changes for junction-build-9 [skip ci] (e33b316)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-33/Switchyard-1.0.0-build-33.ipa",
+      "size": 1624108,
       "appPermissions": {}
     }
   ],
