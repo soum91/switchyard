@@ -243,7 +243,7 @@ apply() {
 			healthy=$((healthy + 1))
 			total=$((total + w))
 			if [ "$anchor" -gt "$bestanchor" ] ||
-			   { [ "$anchor" = "$bestanchor" ] && [ "$MODE" != failover ] && [ "$w" -gt "$bestw" ]; }; then
+			   { [ "$anchor" = 0 ] && [ "$bestanchor" = 0 ] && [ "$MODE" != failover ] && [ "$w" -gt "$bestw" ]; }; then
 				best=$i; bestw=$w; bestanchor=$anchor
 			fi
 		else
@@ -253,7 +253,7 @@ apply() {
 		i=$((i + 1))
 	done
 
-	# shares in whole percent, bucketed to 10 so small rate changes don't reshuffle everything
+	# Reserve one bucket per healthy source, then proportionally allocate the rest.
 	map=; lo=0; sig="$MODE"
 	if [ "$MODE" = balance ] && [ "$healthy" -ge 2 ]; then
 		i=1
@@ -261,8 +261,7 @@ apply() {
 			eval "st=\$ST_$i; w=\$W_$i"
 			share=0
 			if [ "$st" = 1 ]; then
-				share=$(( (w * 10 + total / 2) / total * 10 ))
-				[ "$share" -ge 10 ] || share=10
+				share=$((1 + w * (100 - healthy) / total))
 			fi
 			eval "SHARE_$i=\$share"
 			i=$((i + 1))

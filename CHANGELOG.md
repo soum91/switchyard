@@ -4,6 +4,7 @@
 
 - Anchor healthy sources for main-route preference, preserve them against replacement and low-RSSI-only rejection, and retain existing weighted spreading across healthy links.
 - Add concurrent stations on occupied radios only after live same-channel and driver-interface-combination validation; pin the scanned BSSID. Add disabled saved profiles without activating Wi-Fi. Limit configuration to 32 sources and extend routing cleanup accordingly.
+- Allocate exactly 100 routing buckets even above ten active sources; keep the first healthy configured anchor as the main route. Reload network/firewall when activating a saved profile.
 - Expose anchor, parallel, replace and save modes in iOS. Actual multi-STA throughput and connectivity on the MT7981 remain unverified; channel changes can disrupt shared-radio links.
 
 ## [build-32] - 2026-12-06

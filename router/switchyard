@@ -1517,12 +1517,11 @@ function uplinkSet(a) {
 			}
 			c.set('junction', a.sec, 'enabled', a.enabled ? '1' : '0');
 			// a source Junction made has its own Wi-Fi link: switch that with it
-			let iface = c.get('junction', a.sec, 'iface');
-			if (c.get('junction', a.sec, 'managed') == '1' && c.get('wireless', 'jc_' + iface) == 'wifi-iface') {
+			if (c.get('junction', a.sec, 'managed') == '1' && c.get('wireless', station) == 'wifi-iface') {
 				c.set('wireless', 'jc_' + iface, 'disabled', a.enabled ? '0' : '1');
 				c.commit('wireless');
 				if (radio)
-					bg('sleep 1; wifi reload ' + shq(radio));
+					bg('sleep 1; /etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload ' + shq(radio));
 			}
 		}
 		if (a.name != null && length(a.name))
