@@ -41,6 +41,7 @@ jobs:
         run: |
           python3 scripts/test_discovery.py
           sh -n router/install.sh
+          sh -n packages/luci-app-junction/files/junction.sh
       - name: Refresh IEEE vendor registry
         run: python3 scripts/refresh_oui.py
 

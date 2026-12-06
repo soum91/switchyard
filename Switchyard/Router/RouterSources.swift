@@ -30,6 +30,7 @@ struct RUplinks: Decodable, Equatable {
         var weight: String?
         var enabled: Bool?
         var managed: Bool?
+        var anchor: Bool?
         var id: String { sec }
     }
     struct Radio: Decodable, Equatable, Identifiable {
@@ -78,7 +79,7 @@ struct SourcesView: View {
                     } header: {
                         Text("Sources")
                     } footer: {
-                        Text("Each radio can hold one source. Whichever radio connects to a source stays on that source's channel, so your own Wi-Fi on that band moves with it. A source added here that can't connect within 90 s is switched off, because until it connects that radio's own Wi-Fi stays down.")
+                        Text("Anchor preferred sources in their settings. Parallel sources can share a radio only when the driver and active channel permit it. Save other profiles for later.")
                     }
                     settings(d)
                 }
@@ -145,6 +146,9 @@ struct SourcesView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(u.title)
+                    if d.cfg(for: u.iface)?.anchor == true {
+                        Image(systemName: "anchor").foregroundStyle(Theme.accent).accessibilityLabel("Anchored")
+                    }
                     if d.active == u.iface && d.on != false {
                         Text("MAIN").font(.caption2.weight(.bold)).foregroundStyle(Theme.accent)
                     }
@@ -231,6 +235,7 @@ struct SourceEditor: View {
     @State private var auto = true
     @State private var weight = 50.0
     @State private var enabled = true
+    @State private var anchor = false
     @State private var confirmRemove = false
 
     var body: some View {
@@ -239,6 +244,9 @@ struct SourceEditor: View {
                 Section {
                     TextField("Name", text: $name)
                     Toggle("Use this source", isOn: $enabled)
+                    Toggle("Anchor source", isOn: $anchor)
+                } footer: {
+                    Text("Anchored sources take priority for the main route and are not displaced by replacement or discarded for low signal alone. Internet health checks still apply.")
                 }
                 if mode == "balance" {
                     Section {
@@ -283,6 +291,7 @@ struct SourceEditor: View {
             .onAppear {
                 name = cfg?.name ?? link.title
                 enabled = cfg?.enabled != false
+                anchor = cfg?.anchor == true
                 if let w = cfg?.weight, let n = Double(w) { auto = false; weight = n } else { auto = true }
             }
             .confirmationDialog("Remove \(link.title)?", isPresented: $confirmRemove, titleVisibility: .visible) {
@@ -299,12 +308,13 @@ struct SourceEditor: View {
 
     private func save(first: Bool) {
         guard let sec = cfg?.sec else { dismiss(); return }
-        var args: [String: Any] = ["sec": sec, "name": name, "enabled": enabled, "weight": auto ? "auto" : String(Int(weight))]
+        var args: [String: Any] = ["sec": sec, "name": name, "enabled": enabled, "anchor": anchor, "weight": auto ? "auto" : String(Int(weight))]
         if first { args["first"] = true }
         Task {
-            await model.run("jc", "uplink_set", args, done: "Saved.")
-            await done()
-            dismiss()
+            if await model.run("jc", "uplink_set", args, done: "Saved.") != nil {
+                await done()
+                dismiss()
+            }
         }
     }
 }
@@ -323,12 +333,17 @@ struct AddSourceSheet: View {
     @State private var saving = false
     @State private var confirmSwitch = false
     @State private var formError: String?
+    @State private var kind = "parallel"
+    @State private var selectedAP: RScan.Net?
 
     private var free: [RUplinks.Radio] { radios.filter { $0.busy == nil } }
     private var selectedRadio: RUplinks.Radio? { radios.first { $0.sec == radio } }
     private var occupiedBy: String? { selectedRadio?.busy }
+    private var actionTitle: String {
+        kind == "saved" ? "Save profile" : occupiedBy == nil ? "Connect" : kind == "parallel" ? "Add parallel" : "Switch"
+    }
     private var canConnect: Bool {
-        selectedRadio != nil && !ssid.isEmpty && ssid.utf8.count <= 32 &&
+        selectedRadio != nil && (occupiedBy == nil || kind != "parallel" || (selectedAP?.s == ssid && selectedAP?.b != nil && selectedAP?.c != nil)) && !ssid.isEmpty && ssid.utf8.count <= 32 &&
         (key.isEmpty || (8...63).contains(key.utf8.count)) && !scanning && !saving
     }
 
@@ -341,8 +356,17 @@ struct AddSourceSheet: View {
                             Text(r.bandLabel + (r.busy == nil ? "" : " (in use)")).tag(r.sec)
                         }
                     }
-                    if let occupiedBy {
-                        Text("Connecting here will switch this radio from \(occupiedBy). Its saved configuration is retained.")
+                    Picker("Connection mode", selection: $kind) {
+                        if occupiedBy != nil {
+                            Text("Parallel (keep existing)").tag("parallel")
+                            Text("Replace existing").tag("replace")
+                        } else {
+                            Text("Connect now").tag("parallel")
+                        }
+                        Text("Save for later").tag("saved")
+                    }
+                    if let occupiedBy, kind == "parallel" {
+                        Text("Keep \(occupiedBy) and add a scanned AP on the same channel, if the radio supports it.")
                             .font(.footnote)
                     }
                     ForEach(radios.filter { $0.busy != nil }) { r in
@@ -350,7 +374,7 @@ struct AddSourceSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("Scan either radio. Use a free radio to add another upstream, or explicitly switch the source on an occupied radio. Scans on active radios may briefly affect traffic.")
+                    Text("Parallel preserves existing profiles; adding a station may briefly reload the selected radio. Save for later does not activate Wi-Fi.")
                 }
                 Section {
                     Button {
@@ -364,12 +388,14 @@ struct AddSourceSheet: View {
                             if name.isEmpty || name == ssid { name = n.s ?? "" }
                             if ssid != (n.s ?? "") { key = "" }
                             ssid = n.s ?? ""
+                            selectedAP = n
                             formError = nil
                         } label: {
                             HStack {
                                 Text(n.s ?? "").foregroundStyle(.primary)
-                                if ssid == n.s { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                                if selectedAP?.id == n.id { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
                                 Spacer()
+                                Text(n.c.map { "Ch \($0)" } ?? "").font(.caption2).foregroundStyle(.secondary)
                                 Text(n.g.map { "\($0) dBm" } ?? "").font(.caption).foregroundStyle(.secondary)
                                 SignalBars(bars: RFmt.bars(n.g))
                             }
@@ -382,7 +408,7 @@ struct AddSourceSheet: View {
                     TextField("What to call it", text: $name)
                     if let selectedRadio { LabeledContent("Selected radio", value: selectedRadio.bandLabel) }
                     if let formError { Text(formError).foregroundStyle(.red).font(.footnote) }
-                    Button(occupiedBy == nil ? "Connect" : "Switch source") { requestConnect() }
+                    Button(actionTitle) { requestConnect() }
                         .disabled(!canConnect)
                 }
             }
@@ -392,13 +418,13 @@ struct AddSourceSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving { ProgressView() } else {
-                        Button(occupiedBy == nil ? "Connect" : "Switch") { requestConnect() }
+                        Button(actionTitle) { requestConnect() }
                             .disabled(!canConnect)
                     }
                 }
             }
             .onAppear { if radio.isEmpty { radio = free.first?.sec ?? radios.first?.sec ?? "" } }
-            .onChange(of: radio) { _, _ in scan = []; ssid = ""; key = ""; name = ""; formError = nil }
+            .onChange(of: radio) { _, _ in scan = []; ssid = ""; key = ""; name = ""; selectedAP = nil; kind = "parallel"; formError = nil }
             .confirmationDialog("Switch upstream on this radio?", isPresented: $confirmSwitch, titleVisibility: .visible) {
                 Button("Switch to \(ssid)", role: .destructive) { Task { await add() } }
                 Button("Cancel", role: .cancel) {}
@@ -412,6 +438,7 @@ struct AddSourceSheet: View {
         scanning = true
         let requestedRadio = radio
         scan = []
+        selectedAP = nil
         formError = nil
         defer { scanning = false }
         do {
@@ -425,7 +452,7 @@ struct AddSourceSheet: View {
 
     private func requestConnect() {
         guard canConnect else { return }
-        if occupiedBy != nil { confirmSwitch = true }
+        if occupiedBy != nil && kind == "replace" { confirmSwitch = true }
         else { Task { await add() } }
     }
 
@@ -435,14 +462,20 @@ struct AddSourceSheet: View {
         formError = nil
         defer { saving = false }
         var args: [String: Any] = ["radio": radio, "ssid": ssid, "key": key, "name": name.isEmpty ? ssid : name]
-        if let occupiedBy { args["replace"] = occupiedBy }
+        if kind == "saved" { args["kind"] = "saved" }
+        else if let occupiedBy {
+            if kind == "replace" { args["replace"] = occupiedBy }
+            else if let ap = selectedAP, let b = ap.b, let c = ap.c {
+                args["kind"] = "parallel"; args["bssid"] = b.lowercased(); args["channel"] = c
+            }
+        }
         do {
             let r = try await model.link.call("uplink_add", args, timeout: 20)
             guard r["ok"] as? Bool == true else {
                 formError = "Router did not confirm the request."
                 return
             }
-            model.say("Connection requested for \(ssid). Check Internet sources for link status.")
+            model.say(kind == "saved" ? "Saved \(ssid)." : "Connection requested for \(ssid). Check Internet sources for link status.")
             await done()
             dismiss()
         } catch {

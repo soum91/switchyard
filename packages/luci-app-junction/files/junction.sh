@@ -36,17 +36,20 @@ log() {
 # ---------------------------------------------------------------------------------------------
 # config
 
+MAX_PROFILES=32
 N=0
 add_uplink() {
-	local iface name weight en man
+	local iface name weight en man anchor
+	[ "$N" -lt "$MAX_PROFILES" ] || return 0
 	config_get iface "$1" iface
 	[ -n "$iface" ] || return 0
 	config_get_bool en "$1" enabled 1
 	config_get name "$1" name "$iface"
 	config_get weight "$1" weight auto
 	config_get_bool man "$1" managed 0
+	config_get_bool anchor "$1" anchor 0
 	N=$((N + 1))
-	eval "IF_$N=\$iface; NAME_$N=\$name; WCFG_$N=\$weight; EN_$N=\$en; SEC_$N=\$1; MAN_$N=\$man"
+	eval "IF_$N=\$iface; NAME_$N=\$name; WCFG_$N=\$weight; EN_$N=\$en; SEC_$N=\$1; MAN_$N=\$man; AN_$N=\$anchor"
 }
 
 load_cfg() {
@@ -117,11 +120,12 @@ loss_of() {   # history string of 1/0 -> percent lost
 # one round: look at every source and decide which are usable
 
 check() {
-	local i iface en h ok fails oks low st loss reason w man ds seen now
+	local i iface en h ok fails oks low st loss reason w man ds seen now anchor
 	ROUND=$((ROUND + 1))
 	i=1
 	while [ "$i" -le "$N" ]; do
 		eval "iface=\$IF_$i; en=\$EN_$i; h=\$H_$i; fails=\${F_$i:-0}; oks=\${O_$i:-0}; low=\${L_$i:-0}; st=\${ST_$i:-?}"
+		eval "anchor=\$AN_$i"
 		facts "$iface"
 		reason=
 		if [ "$en" != 1 ]; then
@@ -129,7 +133,7 @@ check() {
 		elif [ "$UP" != 1 ] || [ -z "$IP" ] || [ -z "$GW" ]; then
 			st=0; reason=down; h=; oks=0; fails=0; low=0
 			eval "man=\$MAN_$i; ds=\$DS_$i; seen=\$SEEN_$i"
-			if [ "$man" = 1 ] && [ "$seen" != 1 ]; then
+			if [ "$man" = 1 ] && [ "$seen" != 1 ] && [ "$anchor" != 1 ]; then
 				now=$(date +%s)
 				[ -n "$ds" ] || { ds=$now; eval "DS_$i=\$now"; }
 				if [ $((now - ds)) -ge "$GIVEUP" ]; then
@@ -145,7 +149,7 @@ check() {
 			probe "$IP"
 			h=$(echo "$h$OK" | sed 's/.*\(..........\)$/\1/')
 			if [ "$OK" = 1 ]; then oks=$((oks + 1)); fails=0; else fails=$((fails + 1)); oks=0; fi
-			if [ -n "$SIG" ] && [ "$SIG" -lt "$MIN_SIGNAL" ]; then low=$((low + 1)); else low=0; fi
+			if [ "$anchor" != 1 ] && [ -n "$SIG" ] && [ "$SIG" -lt "$MIN_SIGNAL" ]; then low=$((low + 1)); else low=0; fi
 			loss=$(loss_of "$h")
 			if [ "$st" = 1 ]; then
 				if [ "$fails" -ge 3 ]; then st=0; reason="no internet"
@@ -196,15 +200,16 @@ GIVEUP=90
 # A radio that's trying to join a network it can't reach keeps its own Wi-Fi down while it waits,
 # so a source Junction added that hasn't connected in 90 s is switched off (the app can turn it on again).
 giveup() {
-	local i=$1 iface sec ssid
+	local i=$1 iface sec ssid radio
 	eval "iface=\$IF_$i; sec=\$SEC_$i"
 	ssid=$(uci -q get "wireless.jc_$iface.ssid")
+	radio=$(uci -q get "wireless.jc_$iface.device")
 	uci -q set "wireless.jc_$iface.disabled=1"
 	uci -q set "junction.$sec.enabled=0"
 	uci -q commit wireless
 	uci -q commit junction
 	log "couldn't connect to ${ssid:-$iface} for $GIVEUP s (wrong password, out of range, or not on that radio's band); turned it off so your own Wi-Fi on that radio comes back"
-	( wifi reload ) >/dev/null 2>&1 </dev/null &
+	[ -z "$radio" ] || ( wifi reload "$radio" ) >/dev/null 2>&1 </dev/null &
 }
 
 # Each source's own table, so pings from its address (and its marked connections) always leave
@@ -229,18 +234,17 @@ ensure_table() {
 
 APPLIED=
 apply() {
-	local i st w total sig best bestw healthy map lo hi share dev gw
-	total=0; healthy=0; best=0; bestw=0
+	local i st w total sig best bestw healthy map lo hi share dev gw anchor bestanchor
+	total=0; healthy=0; best=0; bestw=0; bestanchor=-1
 	i=1
 	while [ "$i" -le "$N" ]; do
-		eval "st=\$ST_$i; w=\$W_$i"
+		eval "st=\$ST_$i; w=\$W_$i; anchor=\$AN_$i"
 		if [ "$st" = 1 ]; then
 			healthy=$((healthy + 1))
 			total=$((total + w))
-			if [ "$MODE" = failover ]; then
-				[ "$best" = 0 ] && best=$i
-			elif [ "$w" -gt "$bestw" ]; then
-				best=$i; bestw=$w
+			if [ "$anchor" -gt "$bestanchor" ] ||
+			   { [ "$anchor" = "$bestanchor" ] && [ "$MODE" != failover ] && [ "$w" -gt "$bestw" ]; }; then
+				best=$i; bestw=$w; bestanchor=$anchor
 			fi
 		else
 			eval "dev=\$DEV_$i"
@@ -360,7 +364,7 @@ cleanup() {
 	nft delete table inet junction 2>/dev/null
 	ip route del default metric 1 2>/dev/null
 	i=1
-	while [ "$i" -le 8 ]; do
+	while [ "$i" -le "$MAX_PROFILES" ]; do
 		while ip rule del pref $((PSRC + i)) 2>/dev/null; do :; done
 		while ip rule del pref $((PMARK + i)) 2>/dev/null; do :; done
 		ip route flush table $((TBASE + i)) 2>/dev/null
@@ -429,6 +433,48 @@ radio_busy() {   # prints the SSID of an existing upstream link on that radio
 	return 1
 }
 
+# Accept only a driver-advertised combination with separate managed and AP
+# limits. Unknown/grouped formats fail closed rather than assuming concurrency.
+concurrent_ok() {
+	local radio=$1 channel=$2 bssid=$3 dev phy live nsta=0 nap=0 s mode count=0
+	case "$channel" in ''|*[!0-9]*) return 1 ;; esac
+	echo "$bssid" | grep -qiE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || return 1
+	for s in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+		[ "$(uci -q get "wireless.$s.device")" = "$radio" ] || continue
+		[ "$(uci -q get "wireless.$s.disabled")" != 1 ] || continue
+		mode=$(uci -q get "wireless.$s.mode")
+		case "$mode" in sta) nsta=$((nsta + 1)) ;; ap) nap=$((nap + 1)) ;; *) return 1 ;; esac
+	done
+	[ "$nsta" -gt 0 ] || return 1
+	for dev in $(ubus call network.wireless status 2>/dev/null | jsonfilter -e "@.$radio.interfaces[*].ifname"); do
+		[ -n "$phy" ] || phy=$(iw dev "$dev" info 2>/dev/null | awk '$1=="wiphy"{print "phy"$2; exit}')
+		[ "$(iw dev "$dev" info 2>/dev/null | awk '$1=="type"{print $2; exit}')" = managed ] || continue
+		live=$(iw dev "$dev" info 2>/dev/null | awk '$1=="channel"{print $2; exit}')
+		[ "$live" = "$channel" ] || return 1
+		iw dev "$dev" link 2>/dev/null | grep -q '^Connected to ' || return 1
+		count=$((count + 1))
+	done
+	[ -n "$phy" ] && [ "$count" = "$nsta" ] || return 1
+	iw phy "$phy" info 2>/dev/null | awk -v sta="$((nsta + 1))" -v ap="$nap" '
+		function limit(s, tag,  x) {
+			if (!match(s, tag "[[:space:]]*<=[[:space:]]*[0-9]+")) return -1
+			x=substr(s,RSTART,RLENGTH); sub(/^.*<= * /,"",x); sub(/^.*<=[[:space:]]*/,"",x)
+			return x+0
+		}
+		function test(s, m,a,t,c) {
+			m=limit(s,"#[{][[:space:]]*managed[[:space:]]*[}]")
+			a=limit(s,"#[{][[:space:]]*AP([[:space:]]*,[[:space:]]*mesh point)?[[:space:]]*[}]")
+			t=limit(s,"total"); c=limit(s,"#channels")
+			if (m>=sta && (ap==0 || a>=ap) && t>=sta+ap && c>=1) good=1
+		}
+		/valid interface combinations:/ { active=1; next }
+		active && /^[[:space:]]*\* #/ { if (tuple!="") test(tuple); tuple=$0; next }
+		active && tuple!="" && /total <=|#channels <=/ { tuple=tuple " " $0; next }
+		active && tuple!="" { test(tuple); tuple=""; active=0 }
+		END { if(tuple!="")test(tuple); exit !good }
+	'
+}
+
 wan_zone() {
 	local z nets
 	for z in $(uci -q show firewall | sed -n 's/^firewall\.\([^.=]*\)=zone$/\1/p'); do
@@ -441,10 +487,16 @@ wan_zone() {
 }
 
 add() {
-	local radio=$1 ssid=$2 key=$3 name=$4 enc=$5 expected=$6 n iface sec zone busy old oldnet s other
+	local radio=$1 ssid=$2 key=$3 name=$4 enc=$5 expected=$6 kind=$7 channel=$8 bssid=$9 n iface sec zone busy old oldnet s other count
 	[ -n "$radio" ] && [ -n "$ssid" ] || { echo '{"error":"Pick a radio and a network."}'; return 1; }
 	[ "$(uci -q get "wireless.$radio")" = wifi-device ] || { echo '{"error":"No such radio."}'; return 1; }
-	if busy=$(radio_busy "$radio"); then
+	count=$(uci -q show junction | grep -c '=uplink$')
+	[ "$count" -lt "$MAX_PROFILES" ] || { echo '{"error":"32 saved source limit reached."}'; return 1; }
+	if [ "$kind" = parallel ]; then
+		concurrent_ok "$radio" "$channel" "$bssid" || { echo '{"error":"Cannot safely add a parallel source: select an AP on the active channel and a radio with a supported STA combination."}'; return 1; }
+	elif [ "$kind" = saved ]; then
+		: # no wireless activation
+	elif busy=$(radio_busy "$radio"); then
 		[ -n "$expected" ] && [ "$expected" = "$busy" ] || {
 			echo '{"error":"Radio already has an upstream. Confirm switching it, or select a free radio."}'; return 1;
 		}
@@ -459,6 +511,11 @@ add() {
 		done
 		[ -n "$old" ] || { echo '{"error":"Radio configuration changed. Reopen the source picker."}'; return 1; }
 		oldnet=$(uci -q get "wireless.$old.network")
+		for s in $(uci -q show junction | sed -n 's/^junction\.\([^.=]*\)=uplink$/\1/p'); do
+			other=$(uci -q get "junction.$s.iface")
+			[ -n "$other" ] || continue
+			case " $oldnet " in *" $other "*) [ "$(uci -q get "junction.$s.anchor")" != 1 ] || { echo '{"error":"Unanchor the current source before replacing it."}'; return 1; } ;; esac
+		done
 	elif [ -n "$expected" ]; then
 		echo '{"error":"Radio configuration changed. Reopen the source picker."}'; return 1
 	fi
@@ -485,6 +542,14 @@ add() {
 	uci set "junction.$sec.iface=$iface"
 	uci set "junction.$sec.name=$name"
 	uci set "junction.$sec.managed=1"
+	if [ "$kind" = saved ]; then
+		uci set "junction.$sec.enabled=0"
+		uci set "wireless.jc_$iface.disabled=1"
+	fi
+	if [ "$kind" = parallel ]; then
+		uci set "wireless.jc_$iface.bssid=$bssid"
+		uci set "junction.$sec.channel=$channel"
+	fi
 	if [ -n "$old" ]; then
 		uci set "wireless.$old.disabled=1"
 		for s in $(uci -q show junction | sed -n 's/^junction\.\([^.=]*\)=uplink$/\1/p'); do
@@ -495,7 +560,11 @@ add() {
 	fi
 	uci commit network; uci commit wireless; uci commit firewall; uci commit junction
 	log "added $name on $radio ($iface)"
-	( sleep 1; /etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload "$radio"; sleep 2; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+	if [ "$kind" = saved ]; then
+		( sleep 1; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+	else
+		( sleep 1; /etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload "$radio"; sleep 2; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+	fi
 	printf '{"ok":true,"iface":"%s"}\n' "$iface"
 }
 
@@ -527,6 +596,7 @@ case "$1" in
 	run) run ;;
 	status) cat "$STATUS" 2>/dev/null || echo '{"enabled":0,"uplinks":[]}' ;;
 	add) shift; add "$@" ;;
+	check-concurrent) concurrent_ok "$2" "$3" "$4" ;;
 	remove) remove "$2" ;;
 	cleanup) cleanup ;;
 	check) [ -f "$PIDFILE" ] && kill -USR1 "$(cat "$PIDFILE")" 2>/dev/null ;;
