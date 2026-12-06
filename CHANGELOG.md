@@ -1,5 +1,13 @@
 # Changelog
 
+## [junction-build-11] - 2026-12-06
+
+## Verified changes since junction-build-10
+
+- Keep anchor route stable and bound multi-source routing shares ([`4223d973`](https://github.com/soum91/switchyard/commit/4223d973c4986386d3ffe4f6ce037a69754a117c); `packages/luci-app-junction/files/junction.sh`, `router/switchyard`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/junction-build-10...junction-build-11)
+
 ## [junction-build-10] - 2026-12-06
 
 ## Verified changes since junction-build-9
