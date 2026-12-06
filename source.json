@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.0.32",
+          "buildVersion": "32",
+          "date": "2026-12-06T23:30:48Z",
+          "localizedDescription": "- Repair source picker and add explicit occupied-radio upstream switching (ac2c43d)\n- docs: record factual changes for junction-build-8 [skip ci] (085806d)\n- docs: record factual changes for build-31 [skip ci] (eabd71f)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-32/Switchyard-1.0.0-build-32.ipa",
+          "size": 1614389,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.0.31",
           "buildVersion": "31",
           "date": "2026-12-06T19:29:26Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-6/Switchyard-1.0.0-build-6.ipa",
           "size": 796136,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.5",
-          "buildVersion": "5",
-          "date": "2026-11-06T06:46:51Z",
-          "localizedDescription": "- Separate router logins per app so setting one up doesn't lock the other out (plugin v3) (e17f118)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-5/Switchyard-1.0.0-build-5.ipa",
-          "size": 686193,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.0.31",
-      "versionDate": "2026-12-06T19:29:26Z",
-      "versionDescription": "- Fix stale gateway monitoring, preserve uplink recovery and expose radio scan/power controls (7c1da8d)\n- Fix dashboard regression: scope uplink filter to AP discovery; validate router RPCs and rollback installer failures (5bb82fc)\n- docs: record factual changes for build-30 [skip ci] (df092a5)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-31/Switchyard-1.0.0-build-31.ipa",
-      "size": 1606600,
+      "version": "1.0.0.32",
+      "versionDate": "2026-12-06T23:30:48Z",
+      "versionDescription": "- Repair source picker and add explicit occupied-radio upstream switching (ac2c43d)\n- docs: record factual changes for junction-build-8 [skip ci] (085806d)\n- docs: record factual changes for build-31 [skip ci] (eabd71f)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-32/Switchyard-1.0.0-build-32.ipa",
+      "size": 1614389,
       "appPermissions": {}
     }
   ],
