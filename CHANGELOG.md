@@ -1,5 +1,13 @@
 # Changelog
 
+## [build-32] - 2026-12-06
+
+## Verified changes since build-31
+
+- Repair source picker and add explicit occupied-radio upstream switching ([`ac2c43dd`](https://github.com/soum91/switchyard/commit/ac2c43dd162f594cffd644a68f520a02474e4214); `Switchyard/Router/RouterSources.swift`, `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.sh`, and 1 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-31...build-32)
+
 ## [junction-build-9] - 2026-12-06
 
 ## Verified changes since junction-build-8
