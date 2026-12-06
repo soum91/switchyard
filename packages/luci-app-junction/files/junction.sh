@@ -441,12 +441,26 @@ wan_zone() {
 }
 
 add() {
-	local radio=$1 ssid=$2 key=$3 name=$4 enc=$5 n iface sec zone busy
+	local radio=$1 ssid=$2 key=$3 name=$4 enc=$5 expected=$6 n iface sec zone busy old oldnet s other
 	[ -n "$radio" ] && [ -n "$ssid" ] || { echo '{"error":"Pick a radio and a network."}'; return 1; }
 	[ "$(uci -q get "wireless.$radio")" = wifi-device ] || { echo '{"error":"No such radio."}'; return 1; }
 	if busy=$(radio_busy "$radio"); then
-		printf '{"error":"%s already connects to %s. Each radio can hold one source; remove that one first or use the other radio."}\n' "$radio" "$busy"
-		return 1
+		[ -n "$expected" ] && [ "$expected" = "$busy" ] || {
+			echo '{"error":"Radio already has an upstream. Confirm switching it, or select a free radio."}'; return 1;
+		}
+		[ "$ssid" != "$busy" ] || { echo '{"error":"That network is already configured on this radio."}'; return 1; }
+		# Resolve exactly one enabled station on the chosen radio before making changes.
+		for s in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+			[ "$(uci -q get "wireless.$s.device")" = "$radio" ] || continue
+			[ "$(uci -q get "wireless.$s.mode")" = sta ] || continue
+			[ "$(uci -q get "wireless.$s.disabled")" != 1 ] || continue
+			[ -z "$old" ] || { echo '{"error":"Multiple active stations on this radio; disable the extra station first."}'; return 1; }
+			old=$s
+		done
+		[ -n "$old" ] || { echo '{"error":"Radio configuration changed. Reopen the source picker."}'; return 1; }
+		oldnet=$(uci -q get "wireless.$old.network")
+	elif [ -n "$expected" ]; then
+		echo '{"error":"Radio configuration changed. Reopen the source picker."}'; return 1
 	fi
 	n=2
 	while [ -n "$(uci -q get "network.wwan$n")" ]; do n=$((n + 1)); done
@@ -471,9 +485,17 @@ add() {
 	uci set "junction.$sec.iface=$iface"
 	uci set "junction.$sec.name=$name"
 	uci set "junction.$sec.managed=1"
+	if [ -n "$old" ]; then
+		uci set "wireless.$old.disabled=1"
+		for s in $(uci -q show junction | sed -n 's/^junction\.\([^.=]*\)=uplink$/\1/p'); do
+			other=$(uci -q get "junction.$s.iface")
+			[ -n "$other" ] || continue
+			case " $oldnet " in *" $other "*) uci set "junction.$s.enabled=0" ;; esac
+		done
+	fi
 	uci commit network; uci commit wireless; uci commit firewall; uci commit junction
 	log "added $name on $radio ($iface)"
-	( sleep 1; /etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload; sleep 2; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+	( sleep 1; /etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload "$radio"; sleep 2; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
 	printf '{"ok":true,"iface":"%s"}\n' "$iface"
 }
 

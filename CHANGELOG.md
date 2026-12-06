@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — source picker repair
+
+- Enable Connect on a free radio and expose an explicit confirmed Switch action on occupied radios; show errors inside the sheet and clear stale scan selections when changing bands.
+- Router RPC v12 and Junction accept an explicitly named existing upstream for replacement; reject stale or ambiguous requests, preserve the old wireless profile, and disable only its matching source entries. No live router configuration was modified by this commit.
+- Physical device verification pending.
+
 ## [junction-build-8] - 2026-12-06
 
 ## Verified changes since junction-build-7

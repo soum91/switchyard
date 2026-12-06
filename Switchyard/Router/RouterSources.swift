@@ -321,9 +321,16 @@ struct AddSourceSheet: View {
     @State private var key = ""
     @State private var name = ""
     @State private var saving = false
+    @State private var confirmSwitch = false
+    @State private var formError: String?
 
     private var free: [RUplinks.Radio] { radios.filter { $0.busy == nil } }
-    private var selectedIsFree: Bool { free.contains { $0.sec == radio } }
+    private var selectedRadio: RUplinks.Radio? { radios.first { $0.sec == radio } }
+    private var occupiedBy: String? { selectedRadio?.busy }
+    private var canConnect: Bool {
+        selectedRadio != nil && !ssid.isEmpty && ssid.utf8.count <= 32 &&
+        (key.isEmpty || (8...63).contains(key.utf8.count)) && !scanning && !saving
+    }
 
     var body: some View {
         NavigationStack {
@@ -334,8 +341,8 @@ struct AddSourceSheet: View {
                             Text(r.bandLabel + (r.busy == nil ? "" : " (in use)")).tag(r.sec)
                         }
                     }
-                    if !selectedIsFree {
-                        Text("You can scan this radio without removing its source. To connect a different source, first switch off the current upstream on the Wi-Fi page.")
+                    if let occupiedBy {
+                        Text("Connecting here will switch this radio from \(occupiedBy). Its saved configuration is retained.")
                             .font(.footnote)
                     }
                     ForEach(radios.filter { $0.busy != nil }) { r in
@@ -343,7 +350,7 @@ struct AddSourceSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("Scan either radio. Connecting another upstream requires a free radio; scans on active radios may briefly affect traffic.")
+                    Text("Scan either radio. Use a free radio to add another upstream, or explicitly switch the source on an occupied radio. Scans on active radios may briefly affect traffic.")
                 }
                 Section {
                     Button {
@@ -354,8 +361,10 @@ struct AddSourceSheet: View {
                     .disabled(scanning || radio.isEmpty)
                     ForEach(scan.filter { ($0.s ?? "").isEmpty == false }) { n in
                         Button {
+                            if name.isEmpty || name == ssid { name = n.s ?? "" }
+                            if ssid != (n.s ?? "") { key = "" }
                             ssid = n.s ?? ""
-                            if name.isEmpty { name = ssid }
+                            formError = nil
                         } label: {
                             HStack {
                                 Text(n.s ?? "").foregroundStyle(.primary)
@@ -371,6 +380,10 @@ struct AddSourceSheet: View {
                     TextField("Network name", text: $ssid).autocorrectionDisabled().textInputAutocapitalization(.never)
                     SecureField("Password (blank if open)", text: $key)
                     TextField("What to call it", text: $name)
+                    if let selectedRadio { LabeledContent("Selected radio", value: selectedRadio.bandLabel) }
+                    if let formError { Text(formError).foregroundStyle(.red).font(.footnote) }
+                    Button(occupiedBy == nil ? "Connect" : "Switch source") { requestConnect() }
+                        .disabled(!canConnect)
                 }
             }
             .navigationTitle("Add a source")
@@ -379,13 +392,19 @@ struct AddSourceSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving { ProgressView() } else {
-                        Button("Connect") { Task { await add() } }
-                            .disabled(!selectedIsFree || radio.isEmpty || ssid.isEmpty || (!key.isEmpty && key.count < 8))
+                        Button(occupiedBy == nil ? "Connect" : "Switch") { requestConnect() }
+                            .disabled(!canConnect)
                     }
                 }
             }
             .onAppear { if radio.isEmpty { radio = free.first?.sec ?? radios.first?.sec ?? "" } }
-            .onChange(of: radio) { _, _ in scan = [] }
+            .onChange(of: radio) { _, _ in scan = []; ssid = ""; key = ""; name = ""; formError = nil }
+            .confirmationDialog("Switch upstream on this radio?", isPresented: $confirmSwitch, titleVisibility: .visible) {
+                Button("Switch to \(ssid)", role: .destructive) { Task { await add() } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This disconnects \(occupiedBy ?? "the current source") on \(selectedRadio?.bandLabel ?? radio). Wi-Fi may briefly restart. Use a free radio instead to keep the existing source.")
+            }
         }
     }
 
@@ -393,21 +412,41 @@ struct AddSourceSheet: View {
         scanning = true
         let requestedRadio = radio
         scan = []
+        formError = nil
         defer { scanning = false }
-        if let o = await model.run("scan-" + requestedRadio, "scan", ["radio": requestedRadio], timeout: 20),
-           let s = try? decodeJSON(RScan.self, o), radio == requestedRadio {
-            scan = s.nets ?? []
+        do {
+            let o = try await model.link.call("scan", ["radio": requestedRadio], timeout: 20)
+            let result = try decodeJSON(RScan.self, o)
+            if radio == requestedRadio { scan = result.nets ?? [] }
+        } catch {
+            if radio == requestedRadio { formError = error.localizedDescription }
         }
     }
 
+    private func requestConnect() {
+        guard canConnect else { return }
+        if occupiedBy != nil { confirmSwitch = true }
+        else { Task { await add() } }
+    }
+
     private func add() async {
+        guard canConnect else { return }
         saving = true
+        formError = nil
         defer { saving = false }
-        let r = await model.run("jc", "uplink_add", ["radio": radio, "ssid": ssid, "key": key, "name": name.isEmpty ? ssid : name],
-                                done: "Connecting to \(ssid). Your Wi-Fi on that band restarts for a few seconds.", timeout: 15)
-        if r != nil {
+        var args: [String: Any] = ["radio": radio, "ssid": ssid, "key": key, "name": name.isEmpty ? ssid : name]
+        if let occupiedBy { args["replace"] = occupiedBy }
+        do {
+            let r = try await model.link.call("uplink_add", args, timeout: 20)
+            guard r["ok"] as? Bool == true else {
+                formError = "Router did not confirm the request."
+                return
+            }
+            model.say("Connection requested for \(ssid). Check Internet sources for link status.")
             await done()
             dismiss()
+        } catch {
+            formError = error.localizedDescription
         }
     }
 }
