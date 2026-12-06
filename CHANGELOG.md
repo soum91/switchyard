@@ -1,5 +1,35 @@
 # Changelog
 
+## [junction-build-8] - 2026-12-06
+
+## Verified changes since junction-build-7
+
+- Fix stale gateway monitoring, preserve uplink recovery and expose radio scan/power controls ([`7c1da8d8`](https://github.com/soum91/switchyard/commit/7c1da8d85d977c4aeccfe7161832f094e07b33c9); `Switchyard/Router/RouterPages.swift`, `Switchyard/Router/RouterSources.swift`, `packages/luci-app-junction/Makefile`, and 3 more)
+- Fix dashboard regression: scope uplink filter to AP discovery; validate router RPCs and rollback installer failures ([`5bb82fce`](https://github.com/soum91/switchyard/commit/5bb82fce13e45bc4da2044ee6e4be1286c122cbd); `README.md`, `router/install.sh`, `router/switchyard`)
+- Separate verified local AP associations from cached/upstream neighbors; refresh client list and fix CI compile failure ([`7dc939e7`](https://github.com/soum91/switchyard/commit/7dc939e7e7d8da39ae9a1190120bc6fb9584d370); `.github/workflows/build.yml`, `README.md`, `Switchyard/Router/RouterModel.swift`, and 3 more)
+- Add optional DHCP/Wi-Fi fingerprinting and LAN SSDP discovery; verify across all APs ([`63670357`](https://github.com/soum91/switchyard/commit/63670357cf57c14d74845eb54088ee0c252ff0cb); `.github/workflows/build.yml`, `README.md`, `Switchyard/App/DeviceNames.swift`, and 7 more)
+- Fix client association classification and verify Kick; refresh IEEE vendor data and infer Bonjour device types ([`55c6dfff`](https://github.com/soum91/switchyard/commit/55c6dfff75071506652ea1b666ea02499c5790c4); `.github/workflows/build.yml`, `README.md`, `Switchyard/App/DeviceNames.swift`, and 5 more)
+- Devices: guess the maker from the MAC address, flag private Wi-Fi addresses, and add per-device nicknames ([`207f93c4`](https://github.com/soum91/switchyard/commit/207f93c4cf0556da8616e4b7377dbf0500a62e09); `Switchyard/App/DeviceNames.swift`, `Switchyard/Resources/oui.txt`, `Switchyard/Router/RouterModel.swift`, and 2 more)
+- TP-Link: drive newer firmware through its own page (invisible web view) ([`ea730821`](https://github.com/soum91/switchyard/commit/ea7308213930b16d0aab991e5182d59c2040f43a); `Switchyard/TPLink/TPLinkClient.swift`, `Switchyard/TPLink/TPWebBridge.swift`)
+- TP-Link: 'Get the router's web code (no login)' on the setup screen ([`0b2d14a3`](https://github.com/soum91/switchyard/commit/0b2d14a31c7c37d460f2f79f929301a8f49bd9a5); `Switchyard/App/SetupViews.swift`, `Switchyard/TPLink/TPLinkClient.swift`)
+- TP-Link: fewer login attempts per connect (avoid the router's lockout) ([`0295a1f9`](https://github.com/soum91/switchyard/commit/0295a1f9faef3303b909c858c0db9bfe749c26ed); `Switchyard/TPLink/TPLinkClient.swift`)
+- TP-Link: support the newer signing scheme (SHA-256, RSA-OAEP login, HMAC-SHA256 requests) ([`f06c2ff4`](https://github.com/soum91/switchyard/commit/f06c2ff4f2960449fa138c5b9662ce66771f11e6); `Switchyard/TPLink/TPCrypto.swift`, `Switchyard/TPLink/TPLinkClient.swift`)
+- TP-Link: try operation only in the encrypted body, as the TL-WR1502X's page does ([`f30f860b`](https://github.com/soum91/switchyard/commit/f30f860bfdb2c4d29d9a73302f5edb92f1e3e9c5); `Switchyard/TPLink/TPLinkClient.swift`)
+- TP-Link: Diagnose from the setup screen when login gives no working session ([`115879e7`](https://github.com/soum91/switchyard/commit/115879e762fcbb0ace46f42b0c7a48cfe2321380); `Switchyard/App/SetupViews.swift`, `Switchyard/TPLink/TPLinkClient.swift`)
+- TP-Link: native dashboard for TL-WR1502X in repeater mode ([`7ae293b0`](https://github.com/soum91/switchyard/commit/7ae293b090fcf847b58579a07f3fa925cee0c926); `Switchyard/App/SetupViews.swift`, `Switchyard/App/SwitchyardApp.swift`, `Switchyard/TPLink/TPLinkClient.swift`, and 2 more)
+- TP-Link: note which pages the router's own interface uses ([`17b6b784`](https://github.com/soum91/switchyard/commit/17b6b784e3c36de377e2d0a798b23f86424f8763); `Switchyard/TPLink/TPCapture.swift`, `Switchyard/TPLink/TPWebView.swift`)
+- TP-Link: open the router's own page in Switchyard by default ([`42a972e4`](https://github.com/soum91/switchyard/commit/42a972e48e28138bf389101982ac6d80f9315857); `Switchyard/App/SetupViews.swift`, `Switchyard/App/SwitchyardApp.swift`, `Switchyard/App/Vault.swift`, and 2 more)
+- TP-Link: show why the dashboard is empty; fix squished loading screen ([`94428b6b`](https://github.com/soum91/switchyard/commit/94428b6b2b0536f3c2f9af00379a2f045ceb2dc1); `Switchyard/TPLink/TPLinkClient.swift`, `Switchyard/TPLink/TPLinkViews.swift`)
+- TP-Link: account name field at setup (TL-WR1502X signs in with name + password) ([`f09502d0`](https://github.com/soum91/switchyard/commit/f09502d059c275760543e81d6de4fb9284e0c2e2); `Switchyard/App/SetupViews.swift`, `Switchyard/App/SwitchyardApp.swift`, `Switchyard/App/Vault.swift`, and 2 more)
+- TP-Link diagnosis: trace both login names, follow lazy-loaded UI chunks, include request code ([`fd8fc783`](https://github.com/soum91/switchyard/commit/fd8fc78304eac853fd9048ab9308250048118c03); `Switchyard/TPLink/TPLinkClient.swift`)
+- TP-Link: decrypt bare encrypted replies; diagnosis tries request styles ([`f4b6910a`](https://github.com/soum91/switchyard/commit/f4b6910a2683062a3b7f12b4cb6969caee15d5de); `Switchyard/TPLink/TPLinkClient.swift`)
+- TP-Link: add Diagnose this router (read-only page discovery with checked Copy, Share, Save) ([`12f3fa08`](https://github.com/soum91/switchyard/commit/12f3fa0896122580e72d50743b392eca195bf43c); `Switchyard/App/DiagnosticReport.swift`, `Switchyard/TPLink/TPLinkClient.swift`, `Switchyard/TPLink/TPLinkViews.swift`)
+- TP-Link: log in to travel routers in repeater mode (TL-WR1502X) ([`44274103`](https://github.com/soum91/switchyard/commit/44274103801b5601693984ccfc92588867cefced); `Switchyard/App/SetupViews.swift`, `Switchyard/TPLink/TPLinkClient.swift`)
+- Internet sources: always show Add a source, and say which radio is taken by what ([`62bbd94e`](https://github.com/soum91/switchyard/commit/62bbd94eabeacb1c7755b68e929da39b5ec85035); `Switchyard/Router/RouterSources.swift`)
+- Enforce visible installed version/build across app releases ([`c21e9773`](https://github.com/soum91/switchyard/commit/c21e9773996ba4142fe91bea3c9764668dbb6093); `.github/workflows/build.yml`, `.github/workflows/version-ui.yml`, `scripts/check_version_ui.py`, and 1 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/junction-build-7...junction-build-8)
+
 ## [build-31] - 2026-12-06
 
 ## Verified changes since build-30
