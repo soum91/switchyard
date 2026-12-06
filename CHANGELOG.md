@@ -1,5 +1,14 @@
 # Changelog
 
+## [build-31] - 2026-12-06
+
+## Verified changes since build-30
+
+- Fix stale gateway monitoring, preserve uplink recovery and expose radio scan/power controls ([`7c1da8d8`](https://github.com/soum91/switchyard/commit/7c1da8d85d977c4aeccfe7161832f094e07b33c9); `Switchyard/Router/RouterPages.swift`, `Switchyard/Router/RouterSources.swift`, `packages/luci-app-junction/Makefile`, and 3 more)
+- Fix dashboard regression: scope uplink filter to AP discovery; validate router RPCs and rollback installer failures ([`5bb82fce`](https://github.com/soum91/switchyard/commit/5bb82fce13e45bc4da2044ee6e4be1286c122cbd); `README.md`, `router/install.sh`, `router/switchyard`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-30...build-31)
+
 ## Unreleased
 
 - Router RPC: resolve the gateway on each monitoring run and migrate enabled legacy monitoring during installation; prefer STA scan interface, report empty scans, and remove the 50-BSSID result cap.
