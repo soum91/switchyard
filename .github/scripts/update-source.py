@@ -51,7 +51,10 @@ p = Path(src_path)
 old = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
 old_versions = (old.get("apps") or [{}])[0].get("versions", [])
 versions = [entry] + [v for v in old_versions if v.get("buildVersion") != entry["buildVersion"]]
+# Do not allow an older CI run finishing late to become the newest feed entry.
+versions.sort(key=lambda v: int(v["buildVersion"]), reverse=True)
 versions = versions[:KEEP]
+entry = versions[0]
 
 app = {
     "name": meta["name"],

@@ -86,8 +86,10 @@ jobs:
           # Stamp the build number into the app and widget before signing.
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" Payload/Switchyard.app/Info.plist
           VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/Switchyard.app/Info.plist)
-          # Sideloaders (FlareStore etc.) only compare the version string, so make it <version>.<build>.
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION.$BUILD" Payload/Switchyard.app/Info.plist
+          # FlareStore clients may compare only three numeric components.
+          # Use major.minor.build in both package metadata and the published feed.
+          VERSION="$(printf '%s' "$VERSION" | cut -d. -f1-2).$BUILD"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" Payload/Switchyard.app/Info.plist
           codesign --force --sign - --timestamp=none Payload/Switchyard.app
           IPA="$APP-$VERSION-build-$BUILD.ipa"
           zip -qr "$IPA" Payload
@@ -120,6 +122,7 @@ jobs:
           git config user.name "ci"
           git config user.email "ci@users.noreply.github.com"
           URL="https://github.com/${{ github.repository }}/releases/download/$TAG/$IPA"
+          published=0
           for attempt in 1 2 3; do
             rm -rf "$RUNNER_TEMP/source"
             if git fetch -q origin source; then
@@ -132,7 +135,11 @@ jobs:
             python3 .github/scripts/update-source.py "$RUNNER_TEMP/source/source.json" "$IPA" "$URL" "release-notes.md"
             git -C "$RUNNER_TEMP/source" add source.json
             git -C "$RUNNER_TEMP/source" commit -qm "Source: $APP build $BUILD"
-            git -C "$RUNNER_TEMP/source" push -q origin HEAD:refs/heads/source && break
+            if git -C "$RUNNER_TEMP/source" push -q origin HEAD:refs/heads/source; then
+              published=1
+              break
+            fi
             git worktree remove -f "$RUNNER_TEMP/source"
             sleep 5
           done
+          test "$published" = 1

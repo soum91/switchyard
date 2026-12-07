@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — FlareStore version compatibility
+
+- Package future iOS builds using three-component major.minor.build version strings (e.g. 1.0.37) instead of 1.0.0.37, so clients comparing only three components can detect updates. Keep the actual package metadata, release and feed aligned. Existing build 36 remains unchanged.
+- Sort source versions by build number to prevent late CI jobs from reverting the feed's latest entry; fail the release workflow if publishing the feed fails after retries. Physical FlareStore refresh remains unverified.
+
 ## [junction-build-15] - 2026-12-07
 
 ## Verified changes since junction-build-13
