@@ -1,5 +1,13 @@
 # Changelog
 
+## [junction-build-12] - 2026-12-07
+
+## Verified changes since junction-build-11
+
+- Add opt-in automatic upstream rotation with anchor protection and cooldown ([`44a0a98f`](https://github.com/soum91/switchyard/commit/44a0a98ffd6c1e5b7ab54bdbafd9bdbce1c5f5df); `.github/workflows/packages.yml`, `Switchyard/Router/RouterSources.swift`, `packages/luci-app-junction/Makefile`, and 3 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/junction-build-11...junction-build-12)
+
 ## Unreleased — global rotation triggers
 
 - Added global Disabled, Failure only, Low speed or failure, and Fully automatic modes to router RPC v15, iOS and LuCI. Existing installations default to Disabled until explicitly enabled; changing the RPC trigger does not restart routing or Wi-Fi.
