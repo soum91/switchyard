@@ -45,3 +45,14 @@ rotation_radio_ok radio0 wwan2
 DISABLED=1
 rotation_radio_ok radio0 ''
 echo 'rotation decision and anchor gate tests passed'
+
+# Execute the full rotation loop with no profiles and with an eligible radio
+# blocked by an anchor, exercising dynamic cooldown and failure fields.
+eval "$(sed -n '/^rotate_sources() {/,/^}/p' "$src")"
+ROTATE_SCAN=60 ROTATE_COOLDOWN=180 ROTATE_RETRY=300 ROTATE_FAIL=30
+N=0 NEXT_ROTATION=0
+rotate_sources
+N=1 RAD_1=radio0 ROT_1=1 AN_1=0 MAN_1=1 EN_1=1 IF_1=wwan2 ST_1=0 SIG_1=-75
+ANCHOR=1 DISABLED=0 NEXT_ROTATION=0
+rotate_sources
+echo 'rotation loop smoke tests passed'

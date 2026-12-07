@@ -526,7 +526,7 @@ rotate_sources() {
 		i=$((i + 1))
 	done
 	for radio in $radios; do
-		eval "last=${LAST_$radio:-0}"
+		eval "last=\${LAST_$radio:-0}"
 		[ $((now - last)) -ge "$ROTATE_COOLDOWN" ] || continue
 		old=0; oldif=; nactive=0; healthy=0; current=; bad=0
 		i=1
@@ -536,7 +536,7 @@ rotate_sources() {
 				nactive=$((nactive + 1))
 				if [ "$rot" = 1 ] && [ "$an" != 1 ]; then
 					old=$i; oldif=$iface
-					eval "healthy=\$ST_$i; current=\$SIG_$i; bad=${BAD_$i:-0}"
+					eval "healthy=\$ST_$i; current=\$SIG_$i; bad=\${BAD_$i:-0}"
 					if [ "$healthy" = 1 ]; then bad=0; elif [ "$bad" = 0 ]; then bad=$now; fi
 					eval "BAD_$i=$bad"
 				fi
@@ -555,7 +555,7 @@ rotate_sources() {
 		best=0; bestsig=-200
 		i=1
 		while [ "$i" -le "$N" ]; do
-			eval "r=\$RAD_$i; en=\$EN_$i; rot=\$ROT_$i; an=\$AN_$i; man=\$MAN_$i; iface=\$IF_$i; retry=${RETRY_$i:-0}"
+			eval "r=\$RAD_$i; en=\$EN_$i; rot=\$ROT_$i; an=\$AN_$i; man=\$MAN_$i; iface=\$IF_$i; retry=\${RETRY_$i:-0}"
 			if [ "$r" = "$radio" ] && [ "$en" = 0 ] && [ "$rot" = 1 ] && [ "$an" != 1 ] && [ "$man" = 1 ] && [ "$now" -ge "$retry" ]; then
 				s=$(uci -q get "wireless.jc_$iface.ssid")
 				pin=$(uci -q get "wireless.jc_$iface.bssid")
@@ -564,7 +564,7 @@ rotate_sources() {
 			fi
 			i=$((i + 1))
 		done
-		eval "chosen=${CAND_$radio:-0}; votes=${VOTES_$radio:-0}"
+		eval "chosen=\${CAND_$radio:-0}; votes=\${VOTES_$radio:-0}"
 		if [ "$best" = 0 ]; then eval "CAND_$radio=0; VOTES_$radio=0"; continue; fi
 		if [ "$chosen" = "$best" ]; then votes=$((votes + 1)); else votes=1; fi
 		eval "CAND_$radio=$best; VOTES_$radio=$votes"
