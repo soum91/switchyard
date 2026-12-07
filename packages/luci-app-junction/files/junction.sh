@@ -520,7 +520,7 @@ rotation_better() {
 
 rotation_activate() {
 	local radio=$1 old=$2 new=$3 now=$4 of nf os ns
-	[ "$(uci -q get junction.main.rotation_mode)" != off ] || return 1
+	case "$(uci -q get junction.main.rotation_mode)" in failure|speed|auto) ;; *) return 1 ;; esac
 	eval "nf=\$IF_$new; ns=\$SEC_$new"
 	[ "$old" = 0 ] || eval "of=\$IF_$old; os=\$SEC_$old"
 	rotation_radio_ok "$radio" "$of" || return 1
@@ -552,14 +552,14 @@ rotation_activate() {
 
 rotate_sources() {
 	local now radio radios= i r rot an man en iface healthy current bad old oldif nactive dev scan s pin sig best bestsig retry last chosen votes
-	local policy minimum period lastsample sample lows trialold trialbase trialat
-	policy=$(uci -q get junction.main.rotation_mode)
+	local policy minimum period lastsample sample lows trialold trialbase trialat standby
+	policy=$(uci -q get junction.main.rotation_mode || true)
 	[ -n "$policy" ] || policy=${ROTATION_MODE:-off}
 	case "$policy" in failure|speed|auto) ;; *) return 0 ;; esac
-	minimum=$(uci -q get junction.main.speed_min)
+	minimum=$(uci -q get junction.main.speed_min || true)
 	case "$minimum" in ''|*[!0-9]*) minimum=${SPEED_MIN:-10} ;; esac
 	[ "$minimum" -ge 1 ] && [ "$minimum" -le 500 ] || minimum=10
-	period=$(uci -q get junction.main.speed_interval)
+	period=$(uci -q get junction.main.speed_interval || true)
 	case "$period" in ''|*[!0-9]*) period=${SPEED_INTERVAL:-300} ;; esac
 	[ "$period" -ge 60 ] && [ "$period" -le 3600 ] || period=300
 	now=$(date +%s)
@@ -615,6 +615,16 @@ rotate_sources() {
 			continue
 		fi
 		[ $((now - last)) -ge "$ROTATE_COOLDOWN" ] || continue
+		# Avoid paying for a throughput probe if no eligible standby profile exists.
+		standby=0; i=1
+		while [ "$i" -le "$N" ]; do
+			eval "r=\$RAD_$i; en=\$EN_$i; rot=\$ROT_$i; an=\$AN_$i; man=\$MAN_$i; retry=\${RETRY_$i:-0}"
+			if [ "$r" = "$radio" ] && [ "$en" = 0 ] && [ "$rot" = 1 ] && [ "$an" != 1 ] && [ "$man" = 1 ] && [ "$now" -ge "$retry" ]; then
+				standby=1; break
+			fi
+			i=$((i+1))
+		done
+		[ "$standby" = 1 ] || continue
 		sample=
 		if [ "$old" != 0 ] && [ "$healthy" = 1 ]; then
 			case "$policy" in
