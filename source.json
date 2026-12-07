@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.37",
+          "buildVersion": "37",
+          "date": "2026-12-07T06:23:36Z",
+          "localizedDescription": "- Fix FlareStore three-component versioning and enforce source publication (d9cafaa)\n- docs: record factual changes for junction-build-15 [skip ci] (6008ff1)\n- docs: record factual changes for build-36 [skip ci] (8b5b040)\n- Skip speed probes without eligible alternatives and fail closed on disabled rotation (6c113c7)\n- docs: record factual changes for lightsout-build-12 [skip ci] (60fc98c)\n- docs: record factual changes for junction-build-13 [skip ci] (7284345)\n- docs: record factual changes for junction-build-12 [skip ci] (90f26e2)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-37/Switchyard-1.0.37-build-37.ipa",
+          "size": 1637833,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.0.36",
           "buildVersion": "36",
           "date": "2026-12-07T04:18:23Z",
@@ -234,21 +243,12 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-11/Switchyard-1.0.0-build-11.ipa",
           "size": 803655,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.10",
-          "buildVersion": "10",
-          "date": "2026-11-06T21:02:01Z",
-          "localizedDescription": "- Enforce visible installed version/build across app releases (c21e977)\n- Packages CI: publish the build log without stashing the SDK (3c4be91)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-10/Switchyard-1.0.0-build-10.ipa",
-          "size": 799062,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.0.36",
-      "versionDate": "2026-12-07T04:18:23Z",
-      "versionDescription": "- Add global rotation triggers and measured-speed trial rollback (439c065)\n- docs: record factual changes for build-35 [skip ci] (16cdcf1)\n- docs: record factual changes for build-34 [skip ci] (6271eda)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-36/Switchyard-1.0.0-build-36.ipa",
+      "version": "1.0.37",
+      "versionDate": "2026-12-07T06:23:36Z",
+      "versionDescription": "- Fix FlareStore three-component versioning and enforce source publication (d9cafaa)\n- docs: record factual changes for junction-build-15 [skip ci] (6008ff1)\n- docs: record factual changes for build-36 [skip ci] (8b5b040)\n- Skip speed probes without eligible alternatives and fail closed on disabled rotation (6c113c7)\n- docs: record factual changes for lightsout-build-12 [skip ci] (60fc98c)\n- docs: record factual changes for junction-build-13 [skip ci] (7284345)\n- docs: record factual changes for junction-build-12 [skip ci] (90f26e2)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-37/Switchyard-1.0.37-build-37.ipa",
       "size": 1637833,
       "appPermissions": {}
     }
