@@ -31,6 +31,7 @@ struct RUplinks: Decodable, Equatable {
         var enabled: Bool?
         var managed: Bool?
         var anchor: Bool?
+        var rotate: Bool?
         var id: String { sec }
     }
     struct Radio: Decodable, Equatable, Identifiable {
@@ -79,7 +80,7 @@ struct SourcesView: View {
                     } header: {
                         Text("Sources")
                     } footer: {
-                        Text("Anchor preferred sources in their settings. Parallel sources can share a radio only when the driver and active channel permit it. Save other profiles for later.")
+                        Text("Anchors stay fixed. Auto-rotation profiles compete on radios without anchors or unmanaged stations; parallel sources still share traffic when compatible.")
                     }
                     settings(d)
                 }
@@ -148,12 +149,14 @@ struct SourcesView: View {
                     Text(u.title)
                     if d.cfg(for: u.iface)?.anchor == true {
                         Image(systemName: "anchor").foregroundStyle(Theme.accent).accessibilityLabel("Anchored")
+                    } else if d.cfg(for: u.iface)?.rotate == true {
+                        Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Theme.accent).accessibilityLabel("Auto rotation")
                     }
                     if d.active == u.iface && d.on != false {
                         Text("MAIN").font(.caption2.weight(.bold)).foregroundStyle(Theme.accent)
                     }
                 }
-                Text(detail(u)).font(.caption).foregroundStyle(u.healthy == true || u.enabled == 0 ? .secondary : Theme.bad)
+                Text(u.enabled == 0 && d.cfg(for: u.iface)?.rotate == true ? "Rotation standby" : detail(u)).font(.caption).foregroundStyle(u.healthy == true || u.enabled == 0 ? .secondary : Theme.bad)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
@@ -236,6 +239,7 @@ struct SourceEditor: View {
     @State private var weight = 50.0
     @State private var enabled = true
     @State private var anchor = false
+    @State private var rotate = false
     @State private var confirmRemove = false
 
     var body: some View {
@@ -245,8 +249,12 @@ struct SourceEditor: View {
                     TextField("Name", text: $name)
                     Toggle("Use this source", isOn: $enabled)
                     Toggle("Anchor source", isOn: $anchor)
+                        .onChange(of: anchor) { _, value in if value { rotate = false } }
+                    if cfg?.managed == true {
+                        Toggle("Automatic rotation", isOn: $rotate).disabled(anchor)
+                    }
                 } footer: {
-                    Text("Anchored sources take priority for the main route and are not displaced by replacement or discarded for low signal alone. Internet health checks still apply.")
+                    Text("Anchors cannot rotate. Rotation can activate a standby profile even when it is not currently in use; turn rotation off to exclude it. Radios with anchors or multiple active stations are not switched automatically.")
                 }
                 if mode == "balance" {
                     Section {
@@ -292,6 +300,7 @@ struct SourceEditor: View {
                 name = cfg?.name ?? link.title
                 enabled = cfg?.enabled != false
                 anchor = cfg?.anchor == true
+                rotate = cfg?.rotate == true && !anchor
                 if let w = cfg?.weight, let n = Double(w) { auto = false; weight = n } else { auto = true }
             }
             .confirmationDialog("Remove \(link.title)?", isPresented: $confirmRemove, titleVisibility: .visible) {
@@ -308,7 +317,7 @@ struct SourceEditor: View {
 
     private func save(first: Bool) {
         guard let sec = cfg?.sec else { dismiss(); return }
-        var args: [String: Any] = ["sec": sec, "name": name, "enabled": enabled, "anchor": anchor, "weight": auto ? "auto" : String(Int(weight))]
+        var args: [String: Any] = ["sec": sec, "name": name, "enabled": enabled, "anchor": anchor, "rotate": rotate && !anchor, "weight": auto ? "auto" : String(Int(weight))]
         if first { args["first"] = true }
         Task {
             if await model.run("jc", "uplink_set", args, done: "Saved.") != nil {
@@ -340,7 +349,7 @@ struct AddSourceSheet: View {
     private var selectedRadio: RUplinks.Radio? { radios.first { $0.sec == radio } }
     private var occupiedBy: String? { selectedRadio?.busy }
     private var actionTitle: String {
-        kind == "saved" ? "Save profile" : occupiedBy == nil ? "Connect" : kind == "parallel" ? "Add parallel" : "Switch"
+        kind == "auto" ? "Add to rotation" : kind == "saved" ? "Save profile" : occupiedBy == nil ? "Connect" : kind == "parallel" ? "Add parallel" : "Switch"
     }
     private var canConnect: Bool {
         selectedRadio != nil && (occupiedBy == nil || kind != "parallel" || (selectedAP?.s == ssid && selectedAP?.b != nil && selectedAP?.c != nil)) && !ssid.isEmpty && ssid.utf8.count <= 32 &&
@@ -363,6 +372,7 @@ struct AddSourceSheet: View {
                         } else {
                             Text("Connect now").tag("parallel")
                         }
+                        Text("Automatic rotation").tag("auto")
                         Text("Save for later").tag("saved")
                     }
                     if let occupiedBy, kind == "parallel" {
@@ -374,7 +384,7 @@ struct AddSourceSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("Parallel preserves existing profiles; adding a station may briefly reload the selected radio. Save for later does not activate Wi-Fi.")
+                    Text("Parallel preserves profiles but may briefly reload Wi-Fi. Rotation saves a standby profile and activates it only on an eligible radio. Save for later stays inactive.")
                 }
                 Section {
                     Button {
@@ -462,7 +472,7 @@ struct AddSourceSheet: View {
         formError = nil
         defer { saving = false }
         var args: [String: Any] = ["radio": radio, "ssid": ssid, "key": key, "name": name.isEmpty ? ssid : name]
-        if kind == "saved" { args["kind"] = "saved" }
+        if kind == "saved" || kind == "auto" { args["kind"] = kind }
         else if let occupiedBy {
             if kind == "replace" { args["replace"] = occupiedBy }
             else if let ap = selectedAP, let b = ap.b, let c = ap.c {
@@ -475,7 +485,7 @@ struct AddSourceSheet: View {
                 formError = "Router did not confirm the request."
                 return
             }
-            model.say(kind == "saved" ? "Saved \(ssid)." : "Connection requested for \(ssid). Check Internet sources for link status.")
+            model.say(kind == "auto" ? "Added \(ssid) to rotation." : kind == "saved" ? "Saved \(ssid)." : "Connection requested for \(ssid). Check Internet sources for link status.")
             await done()
             dismiss()
         } catch {

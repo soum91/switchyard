@@ -47,6 +47,12 @@ jobs:
             echo "No changes in $PKG, skipping."
           fi
 
+      - name: Test Junction rotation
+        if: steps.changed.outputs.go == '1' && matrix.short == 'junction'
+        run: |
+          sh -n packages/luci-app-junction/files/junction.sh
+          sh scripts/test_junction_rotation.sh
+
       - name: Get the OpenWrt SDK
         if: steps.changed.outputs.go == '1'
         run: |

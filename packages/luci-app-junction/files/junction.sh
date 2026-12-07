@@ -39,7 +39,7 @@ log() {
 MAX_PROFILES=32
 N=0
 add_uplink() {
-	local iface name weight en man anchor
+	local iface name weight en man anchor rotate radio
 	[ "$N" -lt "$MAX_PROFILES" ] || return 0
 	config_get iface "$1" iface
 	[ -n "$iface" ] || return 0
@@ -48,8 +48,10 @@ add_uplink() {
 	config_get weight "$1" weight auto
 	config_get_bool man "$1" managed 0
 	config_get_bool anchor "$1" anchor 0
+	config_get_bool rotate "$1" rotate 0
+	radio=$(uci -q get "wireless.jc_$iface.device")
 	N=$((N + 1))
-	eval "IF_$N=\$iface; NAME_$N=\$name; WCFG_$N=\$weight; EN_$N=\$en; SEC_$N=\$1; MAN_$N=\$man; AN_$N=\$anchor"
+	eval "IF_$N=\$iface; NAME_$N=\$name; WCFG_$N=\$weight; EN_$N=\$en; SEC_$N=\$1; MAN_$N=\$man; AN_$N=\$anchor; ROT_$N=\$rotate; RAD_$N=\$radio"
 }
 
 load_cfg() {
@@ -120,20 +122,21 @@ loss_of() {   # history string of 1/0 -> percent lost
 # one round: look at every source and decide which are usable
 
 check() {
-	local i iface en h ok fails oks low st loss reason w man ds seen now anchor
+	local i iface en h ok fails oks low st loss reason w man ds seen now anchor rotate
 	ROUND=$((ROUND + 1))
 	i=1
 	while [ "$i" -le "$N" ]; do
 		eval "iface=\$IF_$i; en=\$EN_$i; h=\$H_$i; fails=\${F_$i:-0}; oks=\${O_$i:-0}; low=\${L_$i:-0}; st=\${ST_$i:-?}"
-		eval "anchor=\$AN_$i"
+		eval "anchor=\$AN_$i; rotate=\$ROT_$i"
 		facts "$iface"
 		reason=
 		if [ "$en" != 1 ]; then
 			st=0; reason=off
+			[ "$rotate" = 1 ] && [ "$anchor" != 1 ] && reason="rotation standby"
 		elif [ "$UP" != 1 ] || [ -z "$IP" ] || [ -z "$GW" ]; then
 			st=0; reason=down; h=; oks=0; fails=0; low=0
 			eval "man=\$MAN_$i; ds=\$DS_$i; seen=\$SEEN_$i"
-			if [ "$man" = 1 ] && [ "$seen" != 1 ] && [ "$anchor" != 1 ]; then
+			if [ "$man" = 1 ] && [ "$seen" != 1 ] && [ "$anchor" != 1 ] && [ "$rotate" != 1 ]; then
 				now=$(date +%s)
 				[ -n "$ds" ] || { ds=$now; eval "DS_$i=\$now"; }
 				if [ $((now - ds)) -ge "$GIVEUP" ]; then
@@ -402,10 +405,12 @@ run() {
 	trap 'cleanup; exit 0' TERM INT
 	trap 'kill $SLEEPER 2>/dev/null' USR1
 	log "started ($MODE, $N sources)"
+	NEXT_ROTATION=$(($(date +%s) + ROTATE_SCAN))
 	while :; do
 		check
 		apply
 		write_status
+		rotate_sources
 		# a source that just failed gets rechecked every second until it's decided either way
 		wait_for=$INTERVAL
 		i=1
@@ -417,6 +422,157 @@ run() {
 		sleep "$wait_for" &
 		SLEEPER=$!
 		wait $SLEEPER 2>/dev/null
+	done
+}
+
+# ---------------------------------------------------------------------------------------------
+# Automatic rotation: opt-in managed profiles only. Never reload a radio
+# with an anchor, an unmanaged station or multiple active stations.
+# A healthy station is only replaced after two scans favor the same candidate.
+ROTATE_SCAN=60
+ROTATE_COOLDOWN=180
+ROTATE_RETRY=300
+ROTATE_MARGIN=12
+ROTATE_FAIL=30
+
+rotation_radio_ok() {
+	local radio=$1 active=$2 s net sec
+	[ "$(uci -q get "wireless.$radio")" = wifi-device ] || return 1
+	[ "$(uci -q get "wireless.$radio.disabled")" != 1 ] || return 1
+	# Check fresh configuration, not only cached daemon state.
+	for sec in $(uci -q show junction | sed -n 's/^junction\.\([^.=]*\)=uplink$/\1/p'); do
+		[ "$(uci -q get "junction.$sec.anchor")" = 1 ] || continue
+		net=$(uci -q get "junction.$sec.iface")
+		for s in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+			[ "$(uci -q get "wireless.$s.device")" = "$radio" ] || continue
+			[ "$(uci -q get "wireless.$s.mode")" = sta ] || continue
+			case " $(uci -q get "wireless.$s.network") " in *" $net "*) return 1 ;; esac
+		done
+	done
+	for s in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+		[ "$(uci -q get "wireless.$s.device")" = "$radio" ] || continue
+		[ "$(uci -q get "wireless.$s.mode")" = sta ] || continue
+		[ "$(uci -q get "wireless.$s.disabled")" != 1 ] || continue
+		[ -n "$active" ] && [ "$s" = "jc_$active" ] || return 1
+	done
+	return 0
+}
+
+rotation_signal() {
+	# Exact SSID match, or exact BSSID if a profile is pinned.
+	printf '%s\n' "$1" | awk -v ssid="$2" -v pin="$3" '
+		function flush() {
+			if (name==ssid && (pin=="" || tolower(mac)==tolower(pin)) && sig ~ /^-[0-9]+$/ && (best=="" || sig+0>best+0)) best=sig
+		}
+		/Address:/ { flush(); name=""; sig=""; mac=$0; sub(/^.*Address: */,"",mac); sub(/[[:space:]].*$/,"",mac) }
+		/ESSID: "/ { name=$0; sub(/^.*ESSID: "/,"",name); sub(/"[^"]*$/,"",name) }
+		/Signal: -[0-9]+ dBm/ { sig=$0; sub(/^.*Signal: /,"",sig); sub(/ .*/,"",sig) }
+		END { flush(); if(best!="") print best }
+	'
+}
+
+rotation_better() {
+	# Missing/failed active link: a visible candidate can be tried.
+	# Healthy link: require a real, sustained RSSI advantage.
+	local healthy=$1 current=$2 candidate=$3
+	[ -n "$candidate" ] && [ "$candidate" -ge "$MIN_SIGNAL" ] || return 1
+	[ "$healthy" != 1 ] && return 0
+	[ -n "$current" ] && [ "$candidate" -ge $((current + ROTATE_MARGIN)) ]
+}
+
+rotation_activate() {
+	local radio=$1 old=$2 new=$3 now=$4 of nf os ns
+	eval "nf=\$IF_$new; ns=\$SEC_$new"
+	[ "$old" = 0 ] || eval "of=\$IF_$old; os=\$SEC_$old"
+	rotation_radio_ok "$radio" "$of" || return 1
+	[ "$(uci -q get "junction.$ns.rotate")" = 1 ] || return 1
+	[ "$(uci -q get "junction.$ns.anchor")" != 1 ] || return 1
+	[ "$(uci -q get "junction.$ns.managed")" = 1 ] || return 1
+	[ "$(uci -q get "wireless.jc_$nf.device")" = "$radio" ] || return 1
+	[ "$(uci -q get "wireless.jc_$nf.disabled")" = 1 ] || return 1
+	[ -z "$(uci changes wireless)" ] && [ -z "$(uci changes junction)" ] || return 1
+	if [ "$old" != 0 ]; then
+		[ "$(uci -q get "junction.$os.rotate")" = 1 ] && [ "$(uci -q get "junction.$os.anchor")" != 1 ] || return 1
+		uci set "wireless.jc_$of.disabled=1" && uci set "junction.$os.enabled=0" || { uci revert wireless; uci revert junction; return 1; }
+	fi
+	uci set "wireless.jc_$nf.disabled=0" && uci set "junction.$ns.enabled=1" || { uci revert wireless; uci revert junction; return 1; }
+	uci commit wireless && uci commit junction || { log "rotation commit failed; check configuration"; return 1; }
+	if [ "$old" != 0 ]; then
+		eval "EN_$old=0; ST_$old=0; H_$old=; RETRY_$old=$((now + ROTATE_RETRY)); R_$old='rotation standby'"
+	fi
+	eval "EN_$new=1; ST_$new='?'; H_$new=; O_$new=0; F_$new=0; L_$new=0; BAD_$new=0; RETRY_$new=$((now + ROTATE_RETRY))"
+	log "rotation on $radio: ${of:-idle} -> $nf"
+	# Saved interfaces already have a persistent network and WAN zone.
+	# Reload network/firewall to ensure those profiles are loaded; only
+	# explicitly reload the selected wireless radio.
+	ubus call network reload >/dev/null 2>&1
+	/etc/init.d/firewall reload >/dev/null 2>&1
+	wifi reload "$radio" >/dev/null 2>&1
+	return 0
+}
+
+rotate_sources() {
+	local now radio radios= i r rot an man en iface healthy current bad old oldif nactive dev scan s pin sig best bestsig retry last chosen votes
+	now=$(date +%s)
+	[ "$now" -ge "${NEXT_ROTATION:-0}" ] || return 0
+	NEXT_ROTATION=$((now + ROTATE_SCAN))
+	# Persist per-radio cooldown in daemon memory; a fresh daemon waits a scan interval.
+	i=1
+	while [ "$i" -le "$N" ]; do
+		eval "r=\$RAD_$i; rot=\$ROT_$i; an=\$AN_$i; man=\$MAN_$i"
+		if [ "$rot" = 1 ] && [ "$an" != 1 ] && [ "$man" = 1 ] && [ -n "$r" ]; then
+			case "$r" in *[!A-Za-z0-9_]*) ;; *) case " $radios " in *" $r "*) ;; *) radios="$radios $r" ;; esac ;; esac
+		fi
+		i=$((i + 1))
+	done
+	for radio in $radios; do
+		eval "last=${LAST_$radio:-0}"
+		[ $((now - last)) -ge "$ROTATE_COOLDOWN" ] || continue
+		old=0; oldif=; nactive=0; healthy=0; current=; bad=0
+		i=1
+		while [ "$i" -le "$N" ]; do
+			eval "r=\$RAD_$i; en=\$EN_$i; rot=\$ROT_$i; an=\$AN_$i; iface=\$IF_$i"
+			if [ "$r" = "$radio" ] && [ "$en" = 1 ]; then
+				nactive=$((nactive + 1))
+				if [ "$rot" = 1 ] && [ "$an" != 1 ]; then
+					old=$i; oldif=$iface
+					eval "healthy=\$ST_$i; current=\$SIG_$i; bad=${BAD_$i:-0}"
+					if [ "$healthy" = 1 ]; then bad=0; elif [ "$bad" = 0 ]; then bad=$now; fi
+					eval "BAD_$i=$bad"
+				fi
+			fi
+			i=$((i + 1))
+		done
+		[ "$nactive" -le 1 ] && { [ "$nactive" = 0 ] || [ "$old" != 0 ]; } || continue
+		rotation_radio_ok "$radio" "$oldif" || continue
+		if [ "$old" != 0 ] && [ "$healthy" != 1 ] && [ $((now - bad)) -lt "$ROTATE_FAIL" ]; then continue; fi
+		dev=
+		if [ "$old" != 0 ]; then eval "dev=\$DEV_$old"; fi
+		[ -n "$dev" ] || dev=$(ubus call network.wireless status 2>/dev/null | jsonfilter -e "@.$radio.interfaces[*].ifname" | head -n 1)
+		[ -n "$dev" ] || continue
+		scan=$(timeout 15 iwinfo "$dev" scan 2>/dev/null)
+		[ -n "$scan" ] || continue
+		best=0; bestsig=-200
+		i=1
+		while [ "$i" -le "$N" ]; do
+			eval "r=\$RAD_$i; en=\$EN_$i; rot=\$ROT_$i; an=\$AN_$i; man=\$MAN_$i; iface=\$IF_$i; retry=${RETRY_$i:-0}"
+			if [ "$r" = "$radio" ] && [ "$en" = 0 ] && [ "$rot" = 1 ] && [ "$an" != 1 ] && [ "$man" = 1 ] && [ "$now" -ge "$retry" ]; then
+				s=$(uci -q get "wireless.jc_$iface.ssid")
+				pin=$(uci -q get "wireless.jc_$iface.bssid")
+				sig=$(rotation_signal "$scan" "$s" "$pin")
+				if rotation_better "$healthy" "$current" "$sig" && [ "$sig" -gt "$bestsig" ]; then best=$i; bestsig=$sig; fi
+			fi
+			i=$((i + 1))
+		done
+		eval "chosen=${CAND_$radio:-0}; votes=${VOTES_$radio:-0}"
+		if [ "$best" = 0 ]; then eval "CAND_$radio=0; VOTES_$radio=0"; continue; fi
+		if [ "$chosen" = "$best" ]; then votes=$((votes + 1)); else votes=1; fi
+		eval "CAND_$radio=$best; VOTES_$radio=$votes"
+		[ "$healthy" != 1 ] || [ "$votes" -ge 2 ] || continue
+		if rotation_activate "$radio" "$old" "$best" "$now"; then
+			eval "LAST_$radio=$now; CAND_$radio=0; VOTES_$radio=0"
+			return 0
+		fi
 	done
 }
 
@@ -493,7 +649,7 @@ add() {
 	[ "$count" -lt "$MAX_PROFILES" ] || { echo '{"error":"32 saved source limit reached."}'; return 1; }
 	if [ "$kind" = parallel ]; then
 		concurrent_ok "$radio" "$channel" "$bssid" || { echo '{"error":"Cannot safely add a parallel source: select an AP on the active channel and a radio with a supported STA combination."}'; return 1; }
-	elif [ "$kind" = saved ]; then
+	elif [ "$kind" = saved ] || [ "$kind" = auto ]; then
 		: # no wireless activation
 	elif busy=$(radio_busy "$radio"); then
 		[ -n "$expected" ] && [ "$expected" = "$busy" ] || {
@@ -541,7 +697,10 @@ add() {
 	uci set "junction.$sec.iface=$iface"
 	uci set "junction.$sec.name=$name"
 	uci set "junction.$sec.managed=1"
-	if [ "$kind" = saved ]; then
+	if [ "$kind" = auto ]; then
+		uci set "junction.$sec.rotate=1"
+	fi
+	if [ "$kind" = saved ] || [ "$kind" = auto ]; then
 		uci set "junction.$sec.enabled=0"
 		uci set "wireless.jc_$iface.disabled=1"
 	fi
@@ -559,7 +718,7 @@ add() {
 	fi
 	uci commit network; uci commit wireless; uci commit firewall; uci commit junction
 	log "added $name on $radio ($iface)"
-	if [ "$kind" = saved ]; then
+	if [ "$kind" = saved ] || [ "$kind" = auto ]; then
 		( sleep 1; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
 	else
 		( sleep 1; /etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload "$radio"; sleep 2; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &

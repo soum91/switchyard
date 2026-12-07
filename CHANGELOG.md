@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — automatic upstream rotation
+
+- Opt-in managed profiles can enter a rotation pool; Junction scans eligible radios every 60 seconds, retries failed candidates after cooldown, and requires a sustained 12 dB RSSI advantage for healthy-source switches. Existing profiles remain unchanged until opted in.
+- Never automatically rotate a radio with an anchor, unmanaged station or multiple active stations. Added standby status and rotation controls in the iOS app (router RPC v14). Rotation uses RSSI and existing active-link health, not unmeasured standby latency or throughput.
+- Router hardware verification pending. A radio reload can briefly interrupt local Wi-Fi; no claim of hitless switching.
+
 ## [junction-build-11] - 2026-12-06
 
 ## Verified changes since junction-build-10
