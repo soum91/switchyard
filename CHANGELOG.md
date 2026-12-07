@@ -1,5 +1,14 @@
 # Changelog
 
+## [junction-build-15] - 2026-12-07
+
+## Verified changes since junction-build-13
+
+- Skip speed probes without eligible alternatives and fail closed on disabled rotation ([`6c113c77`](https://github.com/soum91/switchyard/commit/6c113c771b88797656230cfc6b513b5c989a066a); `packages/luci-app-junction/files/junction.sh`)
+- Add global rotation triggers and measured-speed trial rollback ([`439c065d`](https://github.com/soum91/switchyard/commit/439c065d196a944ddfddaf66bff2cd35fc9a2ee5); `Switchyard/Router/RouterSources.swift`, `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.config`, and 4 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/junction-build-13...junction-build-15)
+
 ## [build-36] - 2026-12-07
 
 ## Verified changes since build-35
