@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.0.34",
+          "buildVersion": "34",
+          "date": "2026-12-07T04:11:03Z",
+          "localizedDescription": "- Add opt-in automatic upstream rotation with anchor protection and cooldown (44a0a98)\n- docs: record factual changes for junction-build-11 [skip ci] (e5bf2cf)\n- docs: record factual changes for junction-build-10 [skip ci] (cc3b8e6)\n- docs: record factual changes for build-33 [skip ci] (14aa397)\n- Keep anchor route stable and bound multi-source routing shares (4223d97)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-34/Switchyard-1.0.0-build-34.ipa",
+          "size": 1626287,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.0.33",
           "buildVersion": "33",
           "date": "2026-12-06T23:35:22Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-8/Switchyard-1.0.0-build-8.ipa",
           "size": 799058,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.7",
-          "buildVersion": "7",
-          "date": "2026-11-06T19:16:09Z",
-          "localizedDescription": "- Junction: fix sources with spaces in the name, switch off links that never connect (de4b553)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-7/Switchyard-1.0.0-build-7.ipa",
-          "size": 795644,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.0.33",
-      "versionDate": "2026-12-06T23:35:22Z",
-      "versionDescription": "- Support anchored upstreams and validated same-channel parallel sources (952231a)\n- docs: record factual changes for build-32 [skip ci] (90b3d42)\n- docs: record factual changes for junction-build-9 [skip ci] (e33b316)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-33/Switchyard-1.0.0-build-33.ipa",
-      "size": 1624108,
+      "version": "1.0.0.34",
+      "versionDate": "2026-12-07T04:11:03Z",
+      "versionDescription": "- Add opt-in automatic upstream rotation with anchor protection and cooldown (44a0a98)\n- docs: record factual changes for junction-build-11 [skip ci] (e5bf2cf)\n- docs: record factual changes for junction-build-10 [skip ci] (cc3b8e6)\n- docs: record factual changes for build-33 [skip ci] (14aa397)\n- Keep anchor route stable and bound multi-source routing shares (4223d97)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-34/Switchyard-1.0.0-build-34.ipa",
+      "size": 1626287,
       "appPermissions": {}
     }
   ],
