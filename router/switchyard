@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 14;
+const VERSION = 15;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -1460,6 +1460,10 @@ function uplinks() {
 	});
 	st.cfg = cfg;
 	st.on = c.get('junction', 'main', 'enabled') != '0';
+	st.rotation_mode = c.get('junction', 'main', 'rotation_mode') || 'off';
+	st.speed_min = num(c.get('junction', 'main', 'speed_min') || '10');
+	st.speed_interval = num(c.get('junction', 'main', 'speed_interval') || '300');
+	st.speed_probe = access('/usr/bin/curl') ? true : false;
 	// which radios are free for another source
 	let radios = [];
 	c.foreach('wireless', 'wifi-device', function(r) {
@@ -1478,6 +1482,20 @@ function uplinkSet(a) {
 	if (!hasJunction())
 		return err('Junction isn\'t installed on the router.');
 	let c = cursor();
+	if (a.rotation_mode != null || a.speed_min != null || a.speed_interval != null) {
+		if (a.rotation_mode != null && !match(a.rotation_mode, /^(off|failure|speed|auto)$/))
+			return err('Unknown rotation trigger.');
+		if (a.speed_min != null && (num(a.speed_min) < 1 || num(a.speed_min) > 500))
+			return err('Download threshold must be 1 to 500 Mbps.');
+		if (a.speed_interval != null && (num(a.speed_interval) < 60 || num(a.speed_interval) > 3600))
+			return err('Speed interval must be 60 to 3600 seconds.');
+		if (a.rotation_mode != null) c.set('junction', 'main', 'rotation_mode', a.rotation_mode);
+		if (a.speed_min != null) c.set('junction', 'main', 'speed_min', '' + num(a.speed_min));
+		if (a.speed_interval != null) c.set('junction', 'main', 'speed_interval', '' + num(a.speed_interval));
+		c.commit('junction');
+		// Rotation settings are read live. Do not restart routing or Wi-Fi.
+		return { ok: true };
+	}
 	if (a.on != null)
 		c.set('junction', 'main', 'enabled', a.on ? '1' : '0');
 	if (a.mode != null) {
@@ -1616,7 +1634,7 @@ return {
 		upgrades: { call: wrap((a) => checkUpgrades()) },
 		reboot: { call: wrap((a) => reboot()) },
 		uplinks: { call: wrap((a) => uplinks()) },
-		uplink_set: { args: { on: true, mode: 'mode', min_signal: 0, sec: 'sec', weight: 'weight', enabled: true, name: 'name', first: true, anchor: true, rotate: true }, call: wrap(uplinkSet) },
+		uplink_set: { args: { on: true, mode: 'mode', min_signal: 0, sec: 'sec', weight: 'weight', enabled: true, name: 'name', first: true, anchor: true, rotate: true, rotation_mode: 'rotation_mode', speed_min: 0, speed_interval: 0 }, call: wrap(uplinkSet) },
 		uplink_add: { args: { radio: 'radio', ssid: 'ssid', key: 'key', name: 'name', enc: 'enc', replace: 'replace', kind: 'kind', channel: 0, bssid: 'bssid' }, call: wrap(uplinkAdd) },
 		uplink_remove: { args: { iface: 'iface' }, call: wrap(uplinkRemove) },
 		setup: { args: { name: 'name' }, call: wrap(setup) },

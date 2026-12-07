@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — global rotation triggers
+
+- Added global Disabled, Failure only, Low speed or failure, and Fully automatic modes to router RPC v15, iOS and LuCI. Existing installations default to Disabled until explicitly enabled; changing the RPC trigger does not restart routing or Wi-Fi.
+- Speed mode measures a bounded HTTPS download bound to an eligible source IP (requires curl and an available measurement endpoint), requires two low samples, and verifies a trial replacement before keeping it; reverts slower or unverified trials. Defaults: 10 Mbps, 300-second sample interval, maximum 2 MB per probe. Anchor and radio concurrency restrictions still apply.
+- Added parser, threshold and global-disable regression checks. Endpoint access, actual throughput and switch/rollback on hardware remain unverified.
+
 ## [build-35] - 2026-12-07
 
 ## Verified changes since build-34

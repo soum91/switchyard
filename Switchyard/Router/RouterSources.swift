@@ -47,6 +47,10 @@ struct RUplinks: Decodable, Equatable {
     var mode: String?
     var active: String?
     var min_signal: Int?
+    var rotation_mode: String?
+    var speed_min: Int?
+    var speed_interval: Int?
+    var speed_probe: Bool?
     var uplinks: [Link]?
     var cfg: [Cfg]?
     var radios: [Radio]?
@@ -186,6 +190,38 @@ struct SourcesView: View {
                 Text("Failover").tag("failover")
             }
             .pickerStyle(.segmented)
+            if d.rotation_mode != nil {
+                Picker("Rotation trigger", selection: Binding(get: { d.rotation_mode ?? "off" }, set: { value in
+                    Task { await model.run("rotation", "uplink_set", ["rotation_mode": value], done: "Rotation trigger saved."); await load() }
+                })) {
+                    Text("Disabled").tag("off")
+                    Text("Failure only").tag("failure")
+                    Text("Low speed or failure").tag("speed")
+                    Text("Fully automatic").tag("auto")
+                }
+                if d.rotation_mode == "speed" {
+                    Stepper("Minimum download: \(d.speed_min ?? 10) Mbps", value: Binding(get: { d.speed_min ?? 10 }, set: { value in
+                        Task { await model.run("rotation", "uplink_set", ["speed_min": value]); await load() }
+                    }), in: 1...500)
+                    Picker("Speed check interval", selection: Binding(get: { d.speed_interval ?? 300 }, set: { value in
+                        Task { await model.run("rotation", "uplink_set", ["speed_interval": value]); await load() }
+                    })) {
+                        Text("1 min").tag(60)
+                        Text("5 min").tag(300)
+                        Text("10 min").tag(600)
+                        Text("30 min").tag(1800)
+                        Text("60 min").tag(3600)
+                    }
+                    Text("Two low HTTPS download measurements trigger a trial. Each probe transfers up to 2 MB. Anchored radios are excluded.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if d.speed_probe != true {
+                        Text("curl is missing on the router. Install curl to enable speed checks; failure detection still works.")
+                            .font(.footnote).foregroundStyle(.orange)
+                    }
+                }
+            } else {
+                Text("Update router RPC to v15 for global rotation controls.").font(.footnote).foregroundStyle(.secondary)
+            }
             Stepper(value: Binding(get: { d.min_signal ?? -82 }, set: { v in
                 data?.min_signal = v
                 Task { await model.run("jc", "uplink_set", ["min_signal": v]) }

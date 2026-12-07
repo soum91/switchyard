@@ -66,6 +66,22 @@ return view.extend({
 		o.value('balance', _('Use every working source (spread connections)'));
 		o.value('failover', _('Use one source, switch when it fails (top of the list first)'));
 
+		o = s.option(form.ListValue, 'rotation_mode', _('Rotation trigger'));
+		o.value('off', _('Disabled'));
+		o.value('failure', _('Failure only'));
+		o.value('speed', _('Low download speed or failure'));
+		o.value('auto', _('Fully automatic'));
+		o.default = 'off';
+		o.rmempty = false;
+		o = s.option(form.Value, 'speed_min', _('Minimum download (Mbps)'));
+		o.datatype = 'range(1,500)';
+		o.default = '10';
+		o.depends('rotation_mode', 'speed');
+		o = s.option(form.Value, 'speed_interval', _('Speed check interval (seconds)'));
+		o.datatype = 'range(60,3600)';
+		o.default = '300';
+		o.depends('rotation_mode', 'speed');
+
 		o = s.option(form.Value, 'min_signal', _('Drop a source below'), _('dBm, after 3 checks in a row'));
 		o.datatype = 'range(-100,-40)';
 		o.placeholder = '-82';

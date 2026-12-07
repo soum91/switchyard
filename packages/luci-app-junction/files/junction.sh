@@ -62,6 +62,9 @@ load_cfg() {
 	config_get INTERVAL main interval 5
 	config_get MIN_SIGNAL main min_signal -82
 	config_get MAX_LOSS main max_loss 30
+	config_get ROTATION_MODE main rotation_mode off
+	config_get SPEED_MIN main speed_min 10
+	config_get SPEED_INTERVAL main speed_interval 300
 	config_get TARGETS main target '1.1.1.1 8.8.8.8 9.9.9.9'
 	config_foreach add_uplink uplink
 }
@@ -435,6 +438,41 @@ ROTATE_RETRY=300
 ROTATE_MARGIN=12
 ROTATE_FAIL=30
 
+# A successful bounded download measures available internet throughput, not PHY
+# rate or traffic demand. Return no sample on HTTP, TLS or routing errors.
+speed_sample() {
+	local i=$1 ip dev other j output rc
+	command -v curl >/dev/null 2>&1 || return 1
+	eval "ip=\$IP_$i; dev=\$DEV_$i"
+	[ -n "$ip" ] && [ -n "$dev" ] || return 1
+	j=1
+	while [ "$j" -le "$N" ]; do
+		if [ "$j" != "$i" ]; then
+			eval "other=\$IP_$j"
+			[ "$other" != "$ip" ] || return 1
+		fi
+		j=$((j+1))
+	done
+	ip -4 route show table $((TBASE+i)) | grep -F "dev $dev " | grep -q '^default ' || return 1
+	output=$(curl -q -4 --noproxy '*' --interface "$ip" --connect-timeout 4 --max-time 12 --max-filesize 2000000 -s -o /dev/null -w '%{http_code} %{size_download} %{speed_download}' 'https://speed.cloudflare.com/__down?bytes=2000000' 2>/dev/null)
+	rc=$?
+	speed_parse "$rc" "$output"
+}
+
+speed_parse() {
+	printf '%s\n' "$2" | awk -v rc="$1" '
+		$1==200 && $2>=65536 && $2<=2000000 && $3>0 && (rc==28 || (rc==0 && $2==2000000)) {printf "%.3f\n", $3*8/1000000; ok=1}
+		END {exit !ok}'
+}
+
+speed_below() {
+	awk -v s="$1" -v limit="$2" 'BEGIN {exit !(s!="" && s+0<limit+0)}'
+}
+
+speed_improved() {
+	awk -v s="$1" -v old="$2" 'BEGIN {exit !(s!="" && old!="" && s+0>=old+0)}'
+}
+
 rotation_radio_ok() {
 	local radio=$1 active=$2 s net sec
 	[ "$(uci -q get "wireless.$radio")" = wifi-device ] || return 1
@@ -482,6 +520,7 @@ rotation_better() {
 
 rotation_activate() {
 	local radio=$1 old=$2 new=$3 now=$4 of nf os ns
+	[ "$(uci -q get junction.main.rotation_mode)" != off ] || return 1
 	eval "nf=\$IF_$new; ns=\$SEC_$new"
 	[ "$old" = 0 ] || eval "of=\$IF_$old; os=\$SEC_$old"
 	rotation_radio_ok "$radio" "$of" || return 1
@@ -513,6 +552,16 @@ rotation_activate() {
 
 rotate_sources() {
 	local now radio radios= i r rot an man en iface healthy current bad old oldif nactive dev scan s pin sig best bestsig retry last chosen votes
+	local policy minimum period lastsample sample lows trialold trialbase trialat
+	policy=$(uci -q get junction.main.rotation_mode)
+	[ -n "$policy" ] || policy=${ROTATION_MODE:-off}
+	case "$policy" in failure|speed|auto) ;; *) return 0 ;; esac
+	minimum=$(uci -q get junction.main.speed_min)
+	case "$minimum" in ''|*[!0-9]*) minimum=${SPEED_MIN:-10} ;; esac
+	[ "$minimum" -ge 1 ] && [ "$minimum" -le 500 ] || minimum=10
+	period=$(uci -q get junction.main.speed_interval)
+	case "$period" in ''|*[!0-9]*) period=${SPEED_INTERVAL:-300} ;; esac
+	[ "$period" -ge 60 ] && [ "$period" -le 3600 ] || period=300
 	now=$(date +%s)
 	[ "$now" -ge "${NEXT_ROTATION:-0}" ] || return 0
 	NEXT_ROTATION=$((now + ROTATE_SCAN))
@@ -527,7 +576,6 @@ rotate_sources() {
 	done
 	for radio in $radios; do
 		eval "last=\${LAST_$radio:-0}"
-		[ $((now - last)) -ge "$ROTATE_COOLDOWN" ] || continue
 		old=0; oldif=; nactive=0; healthy=0; current=; bad=0
 		i=1
 		while [ "$i" -le "$N" ]; do
@@ -545,6 +593,49 @@ rotate_sources() {
 		done
 		[ "$nactive" -le 1 ] && { [ "$nactive" = 0 ] || [ "$old" != 0 ]; } || continue
 		rotation_radio_ok "$radio" "$oldif" || continue
+		eval "trialold=\${TRIALOLD_$radio:-0}; trialbase=\${TRIALBASE_$radio:-}; trialat=\${TRIALAT_$radio:-0}"
+		# A speed-triggered switch is a trial; verify on the new path after
+		# association. Restore the prior profile if slower or unavailable.
+		if [ "$trialold" != 0 ]; then
+			if [ "$policy" != speed ] || [ "$old" = 0 ]; then
+				eval "TRIALOLD_$radio=0"
+			elif [ $((now-trialat)) -ge 30 ]; then
+				sample=
+				[ "$healthy" != 1 ] || sample=$(speed_sample "$old")
+				if speed_improved "$sample" "$trialbase"; then
+					log "rotation on $radio verified: $trialbase -> $sample Mbps"
+					eval "TRIALOLD_$radio=0; SPEEDLOW_$old=0; SPEEDAT_$old=$now"
+				elif [ -n "$sample" ] || [ $((now-trialat)) -ge 120 ]; then
+					if rotation_activate "$radio" "$old" "$trialold" "$now"; then
+						log "rotation on $radio reverted: replacement slower or unverified"
+						eval "TRIALOLD_$radio=0; LAST_$radio=$now; SPEEDLOW_$trialold=0; SPEEDAT_$trialold=$now"
+					fi
+				fi
+			fi
+			continue
+		fi
+		[ $((now - last)) -ge "$ROTATE_COOLDOWN" ] || continue
+		sample=
+		if [ "$old" != 0 ] && [ "$healthy" = 1 ]; then
+			case "$policy" in
+				failure) continue ;;
+				speed)
+					eval "lastsample=\${SPEEDAT_$old:-0}; lows=\${SPEEDLOW_$old:-0}"
+					[ $((now-lastsample)) -ge "$period" ] || continue
+					eval "SPEEDAT_$old=$now"
+					sample=$(speed_sample "$old")
+					if [ -z "$sample" ]; then
+						eval "SPEEDLOW_$old=0"
+						log "speed probe unavailable on $oldif; no speed-based rotation"
+						continue
+					fi
+					log "speed probe $oldif: $sample Mbps"
+					if speed_below "$sample" "$minimum"; then lows=$((lows+1)); else lows=0; fi
+					eval "SPEEDLOW_$old=$lows"
+					[ "$lows" -ge 2 ] || continue
+					;;
+			esac
+		fi
 		if [ "$old" != 0 ] && [ "$healthy" != 1 ] && [ $((now - bad)) -lt "$ROTATE_FAIL" ]; then continue; fi
 		dev=
 		if [ "$old" != 0 ]; then eval "dev=\$DEV_$old"; fi
@@ -560,7 +651,10 @@ rotate_sources() {
 				s=$(uci -q get "wireless.jc_$iface.ssid")
 				pin=$(uci -q get "wireless.jc_$iface.bssid")
 				sig=$(rotation_signal "$scan" "$s" "$pin")
-				if rotation_better "$healthy" "$current" "$sig" && [ "$sig" -gt "$bestsig" ]; then best=$i; bestsig=$sig; fi
+				if [ "$policy" = speed ] && [ -n "$sample" ]; then
+					# RSSI is only an eligibility floor for a throughput trial.
+					rotation_better 0 '' "$sig" && [ "$sig" -gt "$bestsig" ] && { best=$i; bestsig=$sig; }
+				elif rotation_better "$healthy" "$current" "$sig" && [ "$sig" -gt "$bestsig" ]; then best=$i; bestsig=$sig; fi
 			fi
 			i=$((i + 1))
 		done
@@ -568,8 +662,11 @@ rotate_sources() {
 		if [ "$best" = 0 ]; then eval "CAND_$radio=0; VOTES_$radio=0"; continue; fi
 		if [ "$chosen" = "$best" ]; then votes=$((votes + 1)); else votes=1; fi
 		eval "CAND_$radio=$best; VOTES_$radio=$votes"
-		[ "$healthy" != 1 ] || [ "$votes" -ge 2 ] || continue
+		[ "$healthy" != 1 ] || [ "$policy" = speed ] || [ "$votes" -ge 2 ] || continue
 		if rotation_activate "$radio" "$old" "$best" "$now"; then
+			if [ "$policy" = speed ] && [ "$old" != 0 ] && [ -n "$sample" ]; then
+				eval "TRIALOLD_$radio=$old; TRIALBASE_$radio=\$sample; TRIALAT_$radio=$now"
+			fi
 			eval "LAST_$radio=$now; CAND_$radio=0; VOTES_$radio=0"
 			return 0
 		fi

@@ -50,9 +50,27 @@ echo 'rotation decision and anchor gate tests passed'
 # blocked by an anchor, exercising dynamic cooldown and failure fields.
 eval "$(sed -n '/^rotate_sources() {/,/^}/p' "$src")"
 ROTATE_SCAN=60 ROTATE_COOLDOWN=180 ROTATE_RETRY=300 ROTATE_FAIL=30
+ROTATION_MODE=auto
 N=0 NEXT_ROTATION=0
 rotate_sources
 N=1 RAD_1=radio0 ROT_1=1 AN_1=0 MAN_1=1 EN_1=1 IF_1=wwan2 ST_1=0 SIG_1=-75
 ANCHOR=1 DISABLED=0 NEXT_ROTATION=0
 rotate_sources
 echo 'rotation loop smoke tests passed'
+
+eval "$(sed -n '/^speed_parse() {/,/^}/p; /^speed_below() {/,/^}/p; /^speed_improved() {/,/^}/p' "$src")"
+[ "$(speed_parse 0 '200 2000000 1250000')" = 10.000 ]
+[ "$(speed_parse 28 '200 100000 10000')" = 0.080 ]
+! speed_parse 0 '403 2000000 1250000'
+! speed_parse 0 '200 100 100'
+! speed_parse 7 '200 2000000 1250000'
+speed_below 9.5 10
+! speed_below 10 10
+! speed_below '' 10
+speed_improved 11 10
+! speed_improved 9 10
+! speed_improved '' 10
+ROTATION_MODE=off NEXT_ROTATION=0
+rotate_sources
+[ "$NEXT_ROTATION" = 0 ]
+echo 'speed probe parsing, comparison and global disable tests passed'
