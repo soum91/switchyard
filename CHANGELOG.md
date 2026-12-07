@@ -1,5 +1,14 @@
 # Changelog
 
+## [build-37] - 2026-12-07
+
+## Verified changes since build-36
+
+- Fix FlareStore three-component versioning and enforce source publication ([`d9cafaad`](https://github.com/soum91/switchyard/commit/d9cafaad3e3331e709863add8fa2952d538e5f7c); `.github/scripts/update-source.py`, `.github/workflows/build.yml`)
+- Skip speed probes without eligible alternatives and fail closed on disabled rotation ([`6c113c77`](https://github.com/soum91/switchyard/commit/6c113c771b88797656230cfc6b513b5c989a066a); `packages/luci-app-junction/files/junction.sh`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-36...build-37)
+
 ## Unreleased — FlareStore version compatibility
 
 - Package future iOS builds using three-component major.minor.build version strings (e.g. 1.0.37) instead of 1.0.0.37, so clients comparing only three components can detect updates. Keep the actual package metadata, release and feed aligned. Existing build 36 remains unchanged.
