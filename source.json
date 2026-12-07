@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.0.36",
+          "buildVersion": "36",
+          "date": "2026-12-07T04:18:23Z",
+          "localizedDescription": "- Add global rotation triggers and measured-speed trial rollback (439c065)\n- docs: record factual changes for build-35 [skip ci] (16cdcf1)\n- docs: record factual changes for build-34 [skip ci] (6271eda)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-36/Switchyard-1.0.0-build-36.ipa",
+          "size": 1637833,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.0.35",
           "buildVersion": "35",
           "date": "2026-12-07T04:11:19Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-10/Switchyard-1.0.0-build-10.ipa",
           "size": 799062,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.9",
-          "buildVersion": "9",
-          "date": "2026-11-06T20:18:14Z",
-          "localizedDescription": "- Junction: make its route choice actually win; count Junction sources on the dashboard (cc66ba8)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-9/Switchyard-1.0.0-build-9.ipa",
-          "size": 799067,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.0.35",
-      "versionDate": "2026-12-07T04:11:19Z",
-      "versionDescription": "- Fix runtime rotation variable expansion and smoke test the loop (dded9da)\n- Add opt-in automatic upstream rotation with anchor protection and cooldown (44a0a98)\n- docs: record factual changes for junction-build-11 [skip ci] (e5bf2cf)\n- docs: record factual changes for junction-build-10 [skip ci] (cc3b8e6)\n- docs: record factual changes for build-33 [skip ci] (14aa397)\n- Keep anchor route stable and bound multi-source routing shares (4223d97)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-35/Switchyard-1.0.0-build-35.ipa",
-      "size": 1626285,
+      "version": "1.0.0.36",
+      "versionDate": "2026-12-07T04:18:23Z",
+      "versionDescription": "- Add global rotation triggers and measured-speed trial rollback (439c065)\n- docs: record factual changes for build-35 [skip ci] (16cdcf1)\n- docs: record factual changes for build-34 [skip ci] (6271eda)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-36/Switchyard-1.0.0-build-36.ipa",
+      "size": 1637833,
       "appPermissions": {}
     }
   ],
