@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.0.35",
+          "buildVersion": "35",
+          "date": "2026-12-07T04:11:19Z",
+          "localizedDescription": "- Fix runtime rotation variable expansion and smoke test the loop (dded9da)\n- Add opt-in automatic upstream rotation with anchor protection and cooldown (44a0a98)\n- docs: record factual changes for junction-build-11 [skip ci] (e5bf2cf)\n- docs: record factual changes for junction-build-10 [skip ci] (cc3b8e6)\n- docs: record factual changes for build-33 [skip ci] (14aa397)\n- Keep anchor route stable and bound multi-source routing shares (4223d97)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-35/Switchyard-1.0.0-build-35.ipa",
+          "size": 1626285,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.0.34",
           "buildVersion": "34",
           "date": "2026-12-07T04:11:03Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-9/Switchyard-1.0.0-build-9.ipa",
           "size": 799067,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.8",
-          "buildVersion": "8",
-          "date": "2026-11-06T20:16:15Z",
-          "localizedDescription": "- Show actual installed app version and build in UI (9f4bb8a)\n- Packages CI: release number = build number, so apk upgrades cleanly (1d07f35)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-8/Switchyard-1.0.0-build-8.ipa",
-          "size": 799058,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.0.34",
-      "versionDate": "2026-12-07T04:11:03Z",
-      "versionDescription": "- Add opt-in automatic upstream rotation with anchor protection and cooldown (44a0a98)\n- docs: record factual changes for junction-build-11 [skip ci] (e5bf2cf)\n- docs: record factual changes for junction-build-10 [skip ci] (cc3b8e6)\n- docs: record factual changes for build-33 [skip ci] (14aa397)\n- Keep anchor route stable and bound multi-source routing shares (4223d97)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-34/Switchyard-1.0.0-build-34.ipa",
-      "size": 1626287,
+      "version": "1.0.0.35",
+      "versionDate": "2026-12-07T04:11:19Z",
+      "versionDescription": "- Fix runtime rotation variable expansion and smoke test the loop (dded9da)\n- Add opt-in automatic upstream rotation with anchor protection and cooldown (44a0a98)\n- docs: record factual changes for junction-build-11 [skip ci] (e5bf2cf)\n- docs: record factual changes for junction-build-10 [skip ci] (cc3b8e6)\n- docs: record factual changes for build-33 [skip ci] (14aa397)\n- Keep anchor route stable and bound multi-source routing shares (4223d97)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-35/Switchyard-1.0.0-build-35.ipa",
+      "size": 1626285,
       "appPermissions": {}
     }
   ],
