@@ -1,5 +1,14 @@
 # Changelog
 
+## [build-34] - 2026-12-07
+
+## Verified changes since build-33
+
+- Add opt-in automatic upstream rotation with anchor protection and cooldown ([`44a0a98f`](https://github.com/soum91/switchyard/commit/44a0a98ffd6c1e5b7ab54bdbafd9bdbce1c5f5df); `.github/workflows/packages.yml`, `Switchyard/Router/RouterSources.swift`, `packages/luci-app-junction/Makefile`, and 3 more)
+- Keep anchor route stable and bound multi-source routing shares ([`4223d973`](https://github.com/soum91/switchyard/commit/4223d973c4986386d3ffe4f6ce037a69754a117c); `packages/luci-app-junction/files/junction.sh`, `router/switchyard`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-33...build-34)
+
 ## Unreleased — automatic upstream rotation
 
 - Opt-in managed profiles can enter a rotation pool; Junction scans eligible radios every 60 seconds, retries failed candidates after cooldown, and requires a sustained 12 dB RSSI advantage for healthy-source switches. Existing profiles remain unchanged until opted in.
