@@ -1,5 +1,13 @@
 # Changelog
 
+## [build-36] - 2026-12-07
+
+## Verified changes since build-35
+
+- Add global rotation triggers and measured-speed trial rollback ([`439c065d`](https://github.com/soum91/switchyard/commit/439c065d196a944ddfddaf66bff2cd35fc9a2ee5); `Switchyard/Router/RouterSources.swift`, `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.config`, and 4 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-35...build-36)
+
 ## [lightsout-build-12] - 2026-12-07
 
 ## Verified changes since lightsout-build-7
