@@ -1,5 +1,13 @@
 # Changelog
 
+## [build-35] - 2026-12-07
+
+## Verified changes since build-34
+
+- Fix runtime rotation variable expansion and smoke test the loop ([`dded9da0`](https://github.com/soum91/switchyard/commit/dded9da03da51e568e502b4ec7016c7a6d7401f4); `packages/luci-app-junction/files/junction.sh`, `scripts/test_junction_rotation.sh`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-34...build-35)
+
 ## [build-34] - 2026-12-07
 
 ## Verified changes since build-33
