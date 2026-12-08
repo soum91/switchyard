@@ -380,6 +380,7 @@ struct AddSourceSheet: View {
     @State private var formError: String?
     @State private var kind = "parallel"
     @State private var selectedAP: RScan.Net?
+    @State private var scanSource: String?
 
     private var free: [RUplinks.Radio] { radios.filter { $0.busy == nil } }
     private var selectedRadio: RUplinks.Radio? { radios.first { $0.sec == radio } }
@@ -403,7 +404,7 @@ struct AddSourceSheet: View {
                     }
                     Picker("Connection mode", selection: $kind) {
                         if occupiedBy != nil {
-                            Text("Parallel (keep existing)").tag("parallel")
+                            Text("Parallel").tag("parallel")
                             Text("Replace existing").tag("replace")
                         } else {
                             Text("Connect now").tag("parallel")
@@ -429,6 +430,10 @@ struct AddSourceSheet: View {
                         HStack { Text(scanning ? "Scanning…" : "Scan for networks"); if scanning { Spacer(); ProgressView() } }
                     }
                     .disabled(scanning || radio.isEmpty)
+                    if scanSource == "cache" {
+                        Text("Recently seen networks (driver cache). Live scanning was unavailable.")
+                            .font(.caption).foregroundStyle(.orange)
+                    }
                     ForEach(scan.filter { ($0.s ?? "").isEmpty == false }) { n in
                         Button {
                             if name.isEmpty || name == ssid { name = n.s ?? "" }
@@ -470,7 +475,7 @@ struct AddSourceSheet: View {
                 }
             }
             .onAppear { if radio.isEmpty { radio = free.first?.sec ?? radios.first?.sec ?? "" } }
-            .onChange(of: radio) { _, _ in scan = []; ssid = ""; key = ""; name = ""; selectedAP = nil; kind = "parallel"; formError = nil }
+            .onChange(of: radio) { _, _ in scan = []; ssid = ""; key = ""; name = ""; selectedAP = nil; scanSource = nil; kind = "parallel"; formError = nil }
             .confirmationDialog("Switch upstream on this radio?", isPresented: $confirmSwitch, titleVisibility: .visible) {
                 Button("Switch to \(ssid)", role: .destructive) { Task { await add() } }
                 Button("Cancel", role: .cancel) {}
@@ -485,12 +490,13 @@ struct AddSourceSheet: View {
         let requestedRadio = radio
         scan = []
         selectedAP = nil
+        scanSource = nil
         formError = nil
         defer { scanning = false }
         do {
             let o = try await model.link.call("scan", ["radio": requestedRadio], timeout: 20)
             let result = try decodeJSON(RScan.self, o)
-            if radio == requestedRadio { scan = result.nets ?? [] }
+            if radio == requestedRadio { scan = result.nets ?? []; scanSource = result.source }
         } catch {
             if radio == requestedRadio { formError = error.localizedDescription }
         }

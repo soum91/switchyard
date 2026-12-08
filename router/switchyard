@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 17;
+const VERSION = 18;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -26,6 +26,14 @@ function sh(cmd) {
 	let out = p.read('all');
 	p.close();
 	return out ? out : '';
+}
+
+// Some OpenWrt images omit the timeout applet. Keep the watchdog in the
+// shell so a missing executable cannot silently turn every radio scan empty.
+function bounded(seconds, cmd) {
+	let n = '' + seconds;
+	return sh('if command -v timeout >/dev/null 2>&1; then timeout ' + n + ' ' + cmd +
+		'; else ' + cmd + ' & p=$!; (sleep ' + n + '; kill "$p" 2>/dev/null) >/dev/null 2>&1 & w=$!; wait "$p"; r=$?; kill "$w" 2>/dev/null; exit "$r"; fi');
 }
 
 function js(cmd) {
@@ -194,7 +202,7 @@ function wgHandshakeAge(dev) {
 // iwinfo is served by rpcd itself, so "ubus call iwinfo" from inside this plugin deadlocks rpcd.
 // Use the iwinfo command line tool instead (it talks to the driver directly).
 function iwInfo(dev) {
-	let out = sh('timeout 2 iwinfo ' + shq(dev) + ' info 2>/dev/null');
+	let out = bounded(2, 'iwinfo ' + shq(dev) + ' info 2>/dev/null');
 	if (!length(out))
 		return null;
 	let r = {};
@@ -216,7 +224,7 @@ function iwInfo(dev) {
 function iwAssoc(dev) {
 	let out = [];
 	let cur = null;
-	let ls = lines(sh('timeout 2 iwinfo ' + shq(dev) + ' assoclist 2>/dev/null'));
+	let ls = lines(bounded(2, 'iwinfo ' + shq(dev) + ' assoclist 2>/dev/null'));
 	for (let i = 0; i < length(ls); i++) {
 		let m = match(ls[i], /^([0-9A-Fa-f:]{17})[[:space:]]+(-?[0-9]+) dBm.* ([0-9]+) ms ago/);
 		if (m) {
@@ -236,10 +244,10 @@ function iwAssoc(dev) {
 	return out;
 }
 
-function iwScan(dev) {
+function iwScan(dev, seconds) {
 	let out = [];
 	let cur = null;
-	let ls = lines(sh('timeout 12 iwinfo ' + shq(dev) + ' scan 2>/dev/null'));
+	let ls = lines(bounded(seconds, 'iwinfo ' + shq(dev) + ' scan 2>/dev/null'));
 	for (let i = 0; i < length(ls); i++) {
 		let m = match(ls[i], /Address: ([0-9A-Fa-f:]{17})/);
 		if (m) {
@@ -260,6 +268,60 @@ function iwScan(dev) {
 			cur.signal = num(m[1]);
 	}
 	return out;
+}
+
+// Read the kernel's existing BSS cache without requesting an off-channel scan.
+function freqChannel(f) {
+	if (f == 2484) return 14;
+	if (f >= 2412 && f <= 2472) return int((f - 2407) / 5);
+	if (f >= 5000 && f < 5925) return int((f - 5000) / 5);
+	if (f == 5935) return 2;
+	if (f >= 5955 && f <= 7115) return int((f - 5950) / 5);
+	return null;
+}
+
+function iwScanCache(dev) {
+	let out = [], cur = null;
+	let ls = lines(bounded(2, 'iw dev ' + shq(dev) + ' scan dump 2>/dev/null'));
+	for (let i = 0; i < length(ls); i++) {
+		let l = trim(ls[i]);
+		let m = match(l, /^BSS ([0-9A-Fa-f:]{17})/);
+		if (m) {
+			cur = { bssid: lc(m[1]) };
+			push(out, cur);
+			continue;
+		}
+		if (!cur) continue;
+		m = match(l, /^freq: ([0-9]+)/);
+		if (m) cur.channel = freqChannel(num(m[1]));
+		m = match(l, /^signal: (-?[0-9]+)([.][0-9]+)? dBm/);
+		if (m) cur.signal = num(m[1]);
+		m = match(l, /^last seen: ([0-9]+) ms ago/);
+		if (m) cur.age = num(m[1]);
+		m = match(l, /^SSID: (.*)$/);
+		if (m) cur.ssid = m[1];
+	}
+	return out;
+}
+
+function mergeScan(out, found, own, band) {
+	for (let row in found) {
+		let b = lc(row.bssid || '');
+		if (!match(b, MAC_RE) || own[b] || !row.ssid || !row.channel || (row.age != null && row.age > 120000)) continue;
+		if (band == '2g' && row.channel > 14) continue;
+		if (band == '5g' && row.channel <= 14) continue;
+		let prev = out[b];
+		if (!prev || (row.signal != null && (prev.signal == null || row.signal > prev.signal))) out[b] = row;
+	}
+}
+
+function scanRows(out) {
+	let rows = [];
+	for (let b in out) {
+		let r = out[b];
+		push(rows, { s: r.ssid, c: r.channel, g: r.signal, b: b });
+	}
+	return sort(rows, (x, y) => (y.g || -200) - (x.g || -200));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -476,7 +538,7 @@ function stationList(dev) {
 	let driver = iwAssoc(dev);
 	for (let i = 0; i < length(driver); i++)
 		out[lc(driver[i].mac)] = driver[i];
-	let raw = lines(sh('timeout 2 iw dev ' + shq(dev) + ' station dump 2>/dev/null'));
+	let raw = lines(bounded(2, 'iw dev ' + shq(dev) + ' station dump 2>/dev/null'));
 	let current = null;
 	for (let i = 0; i < length(raw); i++) {
 		let m = match(trim(raw[i]), /^Station ([0-9A-Fa-f:]{17}) /);
@@ -1303,30 +1365,35 @@ function diag() {
 }
 
 function scan(a) {
-	let ws = wirelessStatus();
-	let ifs = wifiIfaces(ws);
-	let dev = null;
-	if (!a.radio || !match(a.radio, /^[A-Za-z0-9_]+$/) || cursor().get('wireless', a.radio) != 'wifi-device')
-		return err('No such radio.');
-	// Prefer the associated station: AP-only scan support varies by driver.
+	if (!a.radio || !match(a.radio, /^[A-Za-z0-9_]+$/)) return err('No such radio.');
+	let c = cursor();
+	if (c.get('wireless', a.radio) != 'wifi-device') return err('No such radio.');
+	let band = c.get('wireless', a.radio, 'band');
+	let ifs = wifiIfaces(wirelessStatus()), sta = [], ap = [], own = {};
 	for (let i = 0; i < length(ifs); i++) {
-		if (ifs[i].radio != a.radio || !ifs[i].ifname)
-			continue;
-		if (!dev || ifs[i].mode == 'sta')
-			dev = ifs[i].ifname;
-		if (ifs[i].mode == 'sta')
-			break;
+		let it = ifs[i];
+		if (!it.ifname || !match(it.ifname, /^[A-Za-z0-9_.-]+$/)) continue;
+		if (it.mode == 'ap') {
+			let mac = lc(readTrim('/sys/class/net/' + it.ifname + '/address') || '');
+			if (match(mac, MAC_RE)) own[mac] = true;
+		}
+		if (it.radio != a.radio) continue;
+		if (it.mode == 'sta') push(sta, it.ifname);
+		else if (it.mode == 'ap') push(ap, it.ifname);
 	}
-	if (!dev)
-		return err('That radio has no active network to scan with.');
-	let res = iwScan(dev);
-	if (!length(res))
-		return err('No scan results returned by ' + dev + '. Retry when the radio is idle; the driver may refuse an off-channel scan.');
-	let out = [];
-	for (let i = 0; i < length(res); i++)
-		push(out, { s: res[i].ssid, c: res[i].channel, g: res[i].signal, b: res[i].bssid });
-	out = sort(out, (x, y) => (y.g || -200) - (x.g || -200));
-	return { radio: a.radio, nets: out };
+	let dev = sta[0] || ap[0], alt = sta[0] ? (ap[0] || sta[1]) : ap[1];
+	if (!dev) return err('That radio has no active network to scan with.');
+	let fresh = {}, cached = {};
+	mergeScan(fresh, iwScan(dev, 6), own, band);
+	// If a station refuses a scan, try the other interface on this radio.
+	// Never stop an interface, reload Wi-Fi, or change channel configuration.
+	if (!length(keys(fresh)) && alt) mergeScan(fresh, iwScan(alt, 4), own, band);
+	mergeScan(cached, iwScanCache(dev), own, band);
+	if (!length(keys(cached)) && alt) mergeScan(cached, iwScanCache(alt), own, band);
+	let live = scanRows(fresh), fallback = scanRows(cached);
+	if (length(live)) return { radio: a.radio, nets: live, source: 'live' };
+	if (length(fallback)) return { radio: a.radio, nets: fallback, source: 'cache' };
+	return err('No visible networks from ' + dev + (alt ? ' or ' + alt : '') + '. Both live scan and kernel cache are empty. Save a known SSID manually or retry; no wireless settings were changed.');
 }
 
 function kick(a) {

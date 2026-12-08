@@ -22,6 +22,17 @@ class DiscoveryTests(unittest.TestCase):
             self.assertLess(plugin.index("function " + helper + "("), start)
         self.assertLess(start, plugin.index("function status()"))
 
+    def test_scan_has_bounded_fallbacks(self):
+        plugin = (ROOT / "router/switchyard").read_text()
+        scan = plugin.split("function scan(a) {", 1)[1].split("function kick(a)", 1)[0]
+        self.assertIn("iwScan(dev, 6)", scan)
+        self.assertIn("iwScan(alt, 4)", scan)
+        self.assertIn("iwScanCache(dev)", scan)
+        self.assertIn("source: 'cache'", scan)
+        self.assertNotIn("wifi reload", scan)
+        self.assertIn("command -v timeout", plugin)
+        self.assertLess(plugin.index("function bounded("), plugin.index("function iwScan("))
+
     def test_response(self):
         self.assertEqual(ssdp.headers(b"HTTP/1.1 200 OK\r\nST: urn:schemas-upnp-org:device:MediaRenderer:1\r\nSERVER: Example\r\n")["server"], "Example")
 

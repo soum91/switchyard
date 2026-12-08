@@ -195,6 +195,7 @@ struct RScan: Decodable, Equatable {
     struct Net: Decodable, Equatable, Identifiable { var s: String?; var c: Int?; var g: Int?; var b: String?; var id: String { (b ?? "") + (s ?? "") + String(c ?? 0) } }
     var radio: String?
     var nets: [Net]?
+    var source: String?
 }
 
 enum RFmt {

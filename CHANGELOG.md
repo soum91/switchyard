@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — dual-band source scan recovery
+
+- RPC v18 uses a shell watchdog if OpenWrt lacks timeout, tries the selected radio's alternate AP/STA interface after an empty live scan, and falls back to recent kernel BSS cache entries. Filter the router's own APs and show cached results explicitly in iOS. No channel, regulatory, station or routing settings are modified by scanning.
+- Actual scan availability on the ASUS and fallback execution still require device validation; a driver can reject live scans on an occupied radio.
+
 ## [build-38] - 2026-12-08
 
 ## Verified changes since build-37
