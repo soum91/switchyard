@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 18;
+const VERSION = 19;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -1562,6 +1562,9 @@ function uplinks() {
 		return { installed: false };
 	let st = readJSON('/tmp/junction.json') || {};
 	st.installed = true;
+	if (access('/usr/sbin/junction-recovery')) {
+		try { st.recovery = json(sh('/usr/sbin/junction-recovery status')); } catch (e) {}
+	}
 	let c = cursor();
 	let cfg = [];
 	c.foreach('junction', 'uplink', function(s) {
@@ -1637,34 +1640,19 @@ function uplinkSet(a) {
 			if (a.anchor)
 				c.set('junction', a.sec, 'rotate', '0');
 		}
-		if (a.enabled != null && (c.get('junction', a.sec, 'enabled') != '0') != a.enabled) {
-			let iface = c.get('junction', a.sec, 'iface');
-			let station = 'jc_' + iface;
-			let radio = c.get('wireless', station, 'device');
-			if (a.enabled && radio && c.get('junction', a.sec, 'managed') == '1') {
-				let busy = false;
-				c.foreach('wireless', 'wifi-iface', function(s) {
-					if (s['.name'] != station && s.device == radio && s.mode == 'sta' && s.disabled != '1')
-						busy = true;
-				});
-				if (busy)
-					return err('This radio is occupied. Add a scanned same-channel AP using Parallel, or disable the current source first.');
-			}
-			c.set('junction', a.sec, 'enabled', a.enabled ? '1' : '0');
-			// a source Junction made has its own Wi-Fi link: switch that with it
-			if (c.get('junction', a.sec, 'managed') == '1' && c.get('wireless', station) == 'wifi-iface') {
-				c.set('wireless', 'jc_' + iface, 'disabled', a.enabled ? '0' : '1');
-				c.commit('wireless');
-				if (radio)
-					bg('sleep 1; /etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload ' + shq(radio));
-			}
-		}
 		if (a.name != null && length(a.name))
 			c.set('junction', a.sec, 'name', a.name);
 		if (a.first) {
 			// failover order is the order of the sections: move this one to the top
 			c.reorder('junction', a.sec, 1);
 		}
+		if (a.enabled != null && (c.get('junction', a.sec, 'enabled') != '0') != a.enabled) {
+			// Commit metadata first, then use the guarded backend for wireless.
+			c.commit('junction');
+			let reply = sh('/usr/sbin/junction toggle ' + shq(a.sec) + ' ' + (a.enabled ? '1' : '0'));
+			try { return json(reply); } catch (e) { return err('Protected source change failed; check Junction recovery status.'); }
+		}
+
 	}
 	c.commit('junction');
 	bg('sleep 1; /etc/init.d/junction restart');

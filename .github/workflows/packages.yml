@@ -52,6 +52,9 @@ jobs:
         run: |
           sh -n packages/luci-app-junction/files/junction.sh
           sh scripts/test_junction_rotation.sh
+          sh -n packages/luci-app-junction/files/junction-recovery.sh
+          python3 packages/luci-app-junction/tests/test_recovery.py
+          python3 scripts/check_version_ui.py
 
       - name: Get the OpenWrt SDK
         if: steps.changed.outputs.go == '1'

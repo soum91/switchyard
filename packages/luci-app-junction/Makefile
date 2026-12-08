@@ -1,8 +1,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-junction
-PKG_VERSION:=1.0
-PKG_RELEASE:=7
+PKG_VERSION:=1.1
+PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=soum91
 
@@ -30,10 +30,13 @@ define Build/Compile
 endef
 
 define Package/luci-app-junction/install
-	$(INSTALL_DIR) $(1)/etc/config $(1)/etc/init.d $(1)/usr/sbin $(1)/etc/hotplug.d/iface $(1)/etc/uci-defaults
+	$(INSTALL_DIR) $(1)/etc/config $(1)/etc/init.d $(1)/usr/sbin $(1)/etc/hotplug.d/iface $(1)/etc/uci-defaults $(1)/usr/share/junction
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/view $(1)/usr/share/luci/menu.d $(1)/usr/share/rpcd/acl.d
 	$(INSTALL_CONF) ./files/junction.config $(1)/etc/config/junction
 	$(INSTALL_BIN) ./files/junction.init $(1)/etc/init.d/junction
+	$(INSTALL_BIN) ./files/junction-recovery.sh $(1)/usr/sbin/junction-recovery
+	$(INSTALL_BIN) ./files/junction-recovery.init $(1)/etc/init.d/junction-recovery
+	echo "$(PKG_VERSION)-r$(PKG_RELEASE)" > $(1)/usr/share/junction/version
 	$(INSTALL_BIN) ./files/junction.sh $(1)/usr/sbin/junction
 	$(INSTALL_DATA) ./files/junction.hotplug $(1)/etc/hotplug.d/iface/95-junction
 	$(INSTALL_BIN) ./files/junction.defaults $(1)/etc/uci-defaults/90-junction
@@ -47,12 +50,16 @@ define Package/luci-app-junction/postinst
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null
 /etc/init.d/rpcd reload 2>/dev/null
+/etc/init.d/junction-recovery enable
+/etc/init.d/junction-recovery start
 exit 0
 endef
 
 define Package/luci-app-junction/prerm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
+/etc/init.d/junction-recovery stop 2>/dev/null
+/etc/init.d/junction-recovery disable 2>/dev/null
 /etc/init.d/junction stop 2>/dev/null
 /etc/init.d/junction disable 2>/dev/null
 /usr/sbin/junction cleanup

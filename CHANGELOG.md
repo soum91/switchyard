@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Junction 1.1: independent Wi-Fi recovery
+
+- Add a separate boot-enabled, procd-supervised recovery service. Expected-on APs missing for 60 seconds receive a radio-specific startup request; failed protected Junction edits restore a private per-radio snapshot. Persistent failures use a bounded AP-only fallback that pauses upstream clients on that radio and stops Junction/rotation.
+- Guard source add/remove/toggle and automatic rotation, and route Switchyard RPC v19 source toggles through the guarded backend. Block parallel source activation. Preserve intentional disables, external wireless edits, credentials, list options, and the unaffected radio; pause timing during unknown RPC state and DFS CAC.
+- Add LuCI recovery state, a confirmed manual local Wi-Fi rescue action, and installed Junction package version. Stage source installer downloads before replacement and remove installation-time changes to unrelated WireGuard interfaces.
+- Add executable recovery simulations to package CI alongside rotation and installed-version checks. Physical ASUS recovery and phone UI behavior remain unverified; see `packages/luci-app-junction/RECOVERY.md` for timing, fallback behavior, and limits.
+
 ## [build-41] - 2026-12-08
 
 ## Verified changes since build-40

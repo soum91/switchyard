@@ -23,16 +23,9 @@ if ! uci -q show junction | grep -q '=uplink'; then
 	done
 	uci commit junction
 fi
-# WARP (a WireGuard default route) would pull everything back into one tunnel over one source.
-for i in $(uci -q show network | sed -n 's/^network\.\([^.=]*\)\.proto=.wireguard.$/\1/p'); do
-	if [ "$(uci -q get "network.$i.auto")" != 0 ]; then
-		uci set "network.$i.auto=0"
-		uci commit network
-		ifdown "$i" 2>/dev/null
-		ip route del default dev "$i" 2>/dev/null
-		echo "$(date '+%Y-%m-%d %H:%M:%S') turned off $i (WARP) so traffic can use every source" >> /tmp/junction.log
-	fi
-done
+# Installation must not alter unrelated WireGuard or wireless configuration.
+/etc/init.d/junction-recovery enable
+/etc/init.d/junction-recovery start
 /etc/init.d/junction enable
 /etc/init.d/junction restart
 exit 0

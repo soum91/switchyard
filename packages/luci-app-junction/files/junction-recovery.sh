@@ -1,0 +1,296 @@
+#!/bin/sh
+# Independent AP recovery; snapshots contain credentials and must stay root-only.
+JR_DIR=${JR_DIR:-/etc/junction-recovery}
+JR_RUN=${JR_RUN:-/var/run/junction-recovery}
+
+jr_now() { cut -d. -f1 /proc/uptime; }
+jr_log() { logger -t junction-recovery "$*"; }
+jr_valid() { case "$1" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac; }
+jr_init() {
+	umask 077
+	mkdir -p "$JR_DIR" "$JR_RUN"
+	chmod 700 "$JR_DIR" "$JR_RUN"
+}
+jr_radios() { uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'; }
+jr_sections() {
+	local s
+	printf '%s\n' "$1"
+	for s in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+		[ "$(uci -q get "wireless.$s.device")" != "$1" ] || printf '%s\n' "$s"
+	done
+}
+jr_config() {
+	local names
+	names=$(jr_sections "$1" | tr '\n' ' ')
+	# Export/import preserves UCI lists and quoting (including apostrophes in
+	# SSIDs/keys). Never eval a configuration value as shell source.
+	uci -n export wireless | awk -v names="$names" '
+		BEGIN { n=split(names,a," "); for(i=1;i<=n;i++) wanted[a[i]]=1 }
+		$1=="config" { section=$3; gsub(/\047/,"",section); keep=(section in wanted) }
+		$1=="package" || keep { print }
+	'
+}
+jr_hash() { jr_config "$1" | sha256sum | cut -d' ' -f1; }
+jr_expected() {
+	local s
+	[ "$(uci -q get "wireless.$1.disabled")" != 1 ] || return 1
+	for s in $(jr_sections "$1"); do
+		[ "$(uci -q get "wireless.$s.mode")" = ap ] || continue
+		[ "$(uci -q get "wireless.$s.disabled")" != 1 ] && return 0
+	done
+	return 1
+}
+# A configured iw interface alone is insufficient: hostapd must be beaconing.
+# Unknown RPC results are 'unknown', never evidence of an outage.
+jr_health() {
+	local j names n info reply state s found=0 expected=0 cac=0
+	j=$(timeout 5 ubus call network.wireless status 2>/dev/null) || return 2
+	[ -n "$(printf '%s' "$j" | jsonfilter -e "@.$1")" ] || return 2
+	names=$(printf '%s' "$j" | jsonfilter -e "@.$1.interfaces[*].ifname")
+	for s in $(jr_sections "$1"); do
+		[ "$(uci -q get "wireless.$s.mode")" = ap ] || continue
+		[ "$(uci -q get "wireless.$s.disabled")" = 1 ] || expected=$((expected+1))
+	done
+	for n in $names; do
+		case "$n" in *[!A-Za-z0-9_.-]*|'') continue ;; esac
+		info=$(timeout 3 iw dev "$n" info 2>/dev/null) || continue
+		printf '%s\n' "$info" | grep -q 'type AP$' || continue
+		reply=$(timeout 3 ubus call "hostapd.$n" get_status 2>/dev/null) || continue
+		state=$(printf '%s' "$reply" | jsonfilter -e '@.status')
+		[ "$(printf '%s' "$reply" | jsonfilter -e '@.dfs.cac_active')" != true ] || cac=1
+		[ "$state" != ENABLED ] || found=$((found + 1))
+	done
+	[ "$expected" -eq 0 ] && return 1
+	[ "$found" -eq "$expected" ] && return 0
+	[ "$cac" = 0 ] || return 2
+	return 1
+}
+jr_snapshot() {
+	local r=$1 tmp="$JR_DIR/$1.new" s
+	jr_valid "$r" || return 1
+	[ -z "$(uci changes wireless)" ] || return 1
+	rm -rf "$tmp"
+	mkdir -m 700 "$tmp" || return 1
+	jr_sections "$r" > "$tmp/sections"
+	jr_config "$r" > "$tmp/config"
+	[ -s "$tmp/config" ] || return 1
+	# Atomic directory replacement is serialized by the command lock.
+	rm -rf "$JR_DIR/$r.old"
+	[ ! -d "$JR_DIR/$r" ] || mv "$JR_DIR/$r" "$JR_DIR/$r.old"
+	sha256sum "$tmp/config" | cut -d' ' -f1 > "$tmp/hash"
+	mv "$tmp" "$JR_DIR/$r" || return 1
+	rm -rf "$JR_DIR/$r.old"
+}
+jr_begin() {
+	local r=$1 now alive
+	jr_valid "$r" && [ "$(uci -q get "wireless.$r")" = wifi-device ] || return 1
+	[ "$(uci -q get junction.main.recovery_enabled)" != 0 ] || return 1
+	now=$(jr_now); alive=$(cat "$JR_RUN/alive" 2>/dev/null || true)
+	case "$alive" in ''|*[!0-9]*) return 1 ;; esac
+	[ $((now-alive)) -le 20 ] || return 1
+	[ ! -f "$JR_DIR/$r/pending" ] || return 1
+	# Do not start a wireless edit from an already broken or intentionally off AP.
+	jr_expected "$r" || return 3
+	jr_health "$r" || return 1
+	jr_snapshot "$r" || return 1
+	printf '%s\n' "$now" > "$JR_DIR/$r/pending"
+	jr_hash "$r" > "$JR_DIR/$r/expected"
+	# Only watches after 'seal'; a killed writer is handled by the unsealed timeout.
+	printf '%s\n' "$now" > "$JR_RUN/$r.down"
+	jr_log "$r: protected wireless operation started"
+}
+jr_seal() {
+	jr_valid "$1" || return 1
+	[ -f "$JR_DIR/$1/pending" ] || return 1
+	jr_hash "$1" > "$JR_DIR/$1/expected"
+	: > "$JR_DIR/$1/sealed"
+	rm -f "$JR_RUN/$1.good"
+}
+jr_pause() {
+	# Restart/stop Junction and turn off rotation, but keep this watchdog alive.
+	uci -q set junction.main.enabled=0
+	uci -q set junction.main.rotation_mode=off
+	uci -q commit junction
+	/etc/init.d/junction stop >/dev/null 2>&1
+}
+jr_restore() {
+	local r=$1 s stage="$JR_RUN/$1.restore" before
+	jr_valid "$r" && [ -s "$JR_DIR/$r/config" ] || return 1
+	[ -z "$(uci changes wireless)" ] || return 1
+	before=$(jr_hash "$r")
+	rm -rf "$stage"; mkdir -m 700 "$stage" || return 1
+	for s in $(jr_sections "$r"); do uci -P "$stage" -q delete "wireless.$s"; done
+	if ! uci -P "$stage" -m import wireless < "$JR_DIR/$r/config"; then rm -rf "$stage"; return 1; fi
+	if [ "$before" != "$(jr_hash "$r")" ] || [ -n "$(uci changes wireless)" ]; then rm -rf "$stage"; return 1; fi
+	uci -P "$stage" commit wireless || { rm -rf "$stage"; return 1; }
+	rm -rf "$stage"
+	jr_pause
+	rm -f "$JR_DIR/$r/pending" "$JR_DIR/$r/sealed" "$JR_RUN/$r.down" "$JR_RUN/$r.good"
+	printf 'restored\n' > "$JR_RUN/$r.action"
+	printf '%s\n' "$(jr_now)" > "$JR_RUN/$r.attempt"
+	jr_hash "$r" > "$JR_RUN/$r.observed"
+	timeout 15 wifi reload "$r" >/dev/null 2>&1
+	jr_log "$r: restored wireless snapshot; Junction and rotation stopped"
+}
+jr_rescue() {
+	local r=$1 s stage="$JR_RUN/$1.rescue" before
+	jr_valid "$r" && [ "$(uci -q get "wireless.$r")" = wifi-device ] || return 1
+	[ -z "$(uci changes wireless)" ] || return 1
+	# Last resort: keep the saved SSID/key/LAN, enable APs, pause all STA
+	# interfaces on THIS radio so a failed upstream cannot suppress beaconing.
+	# Keep intentionally disabled guest/secondary APs disabled.
+	local has_ap=0
+	for s in $(jr_sections "$r"); do
+		[ "$(uci -q get "wireless.$s.mode")" = ap ] || continue
+		[ "$(uci -q get "wireless.$s.disabled")" = 1 ] || has_ap=1
+	done
+	[ "$has_ap" = 1 ] || return 1
+	before=$(jr_hash "$r")
+	rm -rf "$stage"; mkdir -m 700 "$stage" || return 1
+	uci -P "$stage" set "wireless.$r.disabled=0"
+	for s in $(jr_sections "$r"); do
+		case "$(uci -q get "wireless.$s.mode")" in
+			ap) : ;;
+			sta) uci -P "$stage" set "wireless.$s.disabled=1" ;;
+		esac
+	done
+	if [ "$before" != "$(jr_hash "$r")" ] || [ -n "$(uci changes wireless)" ]; then rm -rf "$stage"; return 1; fi
+	uci -P "$stage" commit wireless || { rm -rf "$stage"; return 1; }
+	rm -rf "$stage"
+	jr_pause
+	rm -f "$JR_DIR/$r/pending" "$JR_DIR/$r/sealed" "$JR_RUN/$r.down"
+	printf 'ap-only\n' > "$JR_RUN/$r.action"
+	printf '%s\n' "$(jr_now)" > "$JR_RUN/$r.attempt"
+	jr_hash "$r" > "$JR_RUN/$r.observed"
+	timeout 15 wifi reload "$r" >/dev/null 2>&1
+	jr_log "$r: AP-only rescue; upstream clients paused on this radio"
+}
+jr_tick_radio() {
+	local r=$1 now=$2 hash observed since good rc action pending=0
+	hash=$(jr_hash "$r")
+	observed=$(cat "$JR_RUN/$r.observed" 2>/dev/null || true)
+	[ ! -f "$JR_DIR/$r/pending" ] || pending=1
+	if [ "$pending" = 1 ]; then
+		# A writer may die between begin and seal. Its pre-change snapshot is
+		# still available; after 60s allow a rollback even with disabled=1.
+		if [ -f "$JR_DIR/$r/sealed" ] && [ "$hash" != "$(cat "$JR_DIR/$r/expected")" ]; then
+			# An external edit supersedes the Junction transaction (intentional off).
+			rm -f "$JR_DIR/$r/pending" "$JR_DIR/$r/sealed" "$JR_RUN/$r.down"
+			jr_log "$r: recovery transaction cancelled after external wireless edit"
+			pending=0
+		fi
+	fi
+	if [ "$pending" = 0 ]; then
+		if [ "$hash" != "$observed" ]; then
+			printf '%s\n' "$hash" > "$JR_RUN/$r.observed"
+			rm -f "$JR_RUN/$r.down" "$JR_RUN/$r.good" "$JR_RUN/$r.action" "$JR_RUN/$r.attempt"
+		fi
+		# Never fight a manually disabled radio or AP.
+		jr_expected "$r" || { rm -f "$JR_RUN/$r.down"; return 0; }
+	fi
+	rc=0; jr_health "$r" || rc=$?
+	[ "$rc" != 2 ] || { rm -f "$JR_RUN/$r.down" "$JR_RUN/$r.good"; return 0; }
+	if [ "$rc" = 0 ]; then
+		rm -f "$JR_RUN/$r.down"
+		good=$(cat "$JR_RUN/$r.good" 2>/dev/null || true)
+		[ -n "$good" ] || { printf '%s\n' "$now" > "$JR_RUN/$r.good"; return 0; }
+		[ $((now-good)) -ge 15 ] || return 0
+		if [ "$pending" = 1 ]; then
+			# Wait until the writer has completed before accepting the result.
+			if [ ! -f "$JR_DIR/$r/sealed" ]; then
+				[ $((now-$(cat "$JR_DIR/$r/pending"))) -ge 60 ] || return 0
+			fi
+			rm -f "$JR_DIR/$r/pending" "$JR_DIR/$r/sealed"
+			jr_log "$r: wireless change confirmed; AP beaconing"
+		fi
+		# A recovered radio resets retry budgeting only after 15s of health.
+		rm -f "$JR_RUN/$r.action" "$JR_RUN/$r.attempt"
+		[ "$hash" = "$(cat "$JR_DIR/$r/hash" 2>/dev/null || true)" ] && return 0
+		jr_snapshot "$r" && printf '%s\n' "$hash" > "$JR_RUN/$r.observed"
+		return 0
+	fi
+	rm -f "$JR_RUN/$r.good"
+	since=$(cat "$JR_RUN/$r.down" 2>/dev/null || true)
+	[ -n "$since" ] || { printf '%s\n' "$now" > "$JR_RUN/$r.down"; return 0; }
+	[ $((now-since)) -ge 60 ] || return 0
+	[ -z "$(uci changes wireless)" ] || return 0
+	action=$(cat "$JR_RUN/$r.action" 2>/dev/null || true)
+	if [ "$pending" = 1 ]; then
+		jr_restore "$r"
+	elif [ -z "$action" ]; then
+		# No configuration mutation: start an expected-on radio after an outage.
+		printf 'retry\n' > "$JR_RUN/$r.action"
+		printf '%s\n' "$now" > "$JR_RUN/$r.attempt"
+		timeout 15 wifi up "$r" >/dev/null 2>&1
+		jr_log "$r: AP missing for 60s; requested radio startup"
+	elif [ "$action" != ap-only ] && [ $((now-$(cat "$JR_RUN/$r.attempt"))) -ge 60 ]; then
+		jr_rescue "$r"
+	fi
+}
+jr_tick() {
+	local r now
+	now=$(jr_now)
+	printf '%s\n' "$now" > "$JR_RUN/alive"
+	[ "$(uci -q get junction.main.recovery_enabled)" != 0 ] || return 0
+	for r in $(jr_radios); do jr_valid "$r" && jr_tick_radio "$r" "$now"; done
+}
+jr_status() {
+	local r sep='' state age since now alive running=false
+	now=$(jr_now)
+	alive=$(cat "$JR_RUN/alive" 2>/dev/null || true)
+	case "$alive" in ''|*[!0-9]*) ;; *) [ $((now-alive)) -gt 20 ] || running=true ;; esac
+	printf '{"running":%s,"enabled":%s,"radios":[' "$running" "$([ "$(uci -q get junction.main.recovery_enabled)" != 0 ] && echo true || echo false)"
+	for r in $(jr_radios); do
+		jr_valid "$r" || continue
+		state=$(cat "$JR_RUN/$r.action" 2>/dev/null || true); state=${state:-watching}
+		[ ! -f "$JR_DIR/$r/pending" ] || state=protected-change
+		since=$(cat "$JR_RUN/$r.down" 2>/dev/null || true); age=0
+		[ -z "$since" ] || age=$((now-since))
+		printf '%s{"radio":"%s","state":"%s","down_seconds":%s,"backup":%s}' "$sep" "$r" "$state" "$age" "$([ -s "$JR_DIR/$r/config" ] && echo true || echo false)"
+		sep=,
+	done
+	printf ']}\n'
+}
+# mkdir lock serializes snapshot/restore against writers. The pending marker
+# survives process death and reboot; timeouts use uptime, never wall-clock/NTP.
+jr_command() {
+	local owner
+	jr_init
+	if ! mkdir "$JR_RUN/lock" 2>/dev/null; then
+		owner=$(cat "$JR_RUN/lock/pid" 2>/dev/null || true)
+		case "$owner" in ''|*[!0-9]*) return 1 ;; esac
+		kill -0 "$owner" 2>/dev/null && return 1
+		rm -rf "$JR_RUN/lock"
+		mkdir "$JR_RUN/lock" 2>/dev/null || return 1
+	fi
+	printf '%s\n' "$$" > "$JR_RUN/lock/pid"
+	trap 'rm -rf "$JR_RUN/lock"' EXIT
+	case "$1" in
+		begin) jr_begin "$2" ;;
+		seal) jr_seal "$2" ;;
+		restore) jr_restore "$2" ;;
+		rescue) jr_rescue "$2" ;;
+		tick) jr_tick ;;
+		*) return 1 ;;
+	esac
+}
+jr_boot() {
+	local r
+	jr_init
+	for r in $(jr_radios); do
+		# Recover a snapshot rename interrupted by power loss.
+		if [ ! -d "$JR_DIR/$r" ] && [ -d "$JR_DIR/$r.old" ]; then mv "$JR_DIR/$r.old" "$JR_DIR/$r"; fi
+		if [ -f "$JR_DIR/$r/pending" ]; then
+			printf '%s\n' "$(jr_now)" > "$JR_RUN/$r.down"
+			printf '%s\n' "$(jr_now)" > "$JR_DIR/$r/pending"
+		fi
+	done
+}
+[ -z "$JUNCTION_RECOVERY_LIB" ] || { . "$JUNCTION_RECOVERY_LIB"; return 0 2>/dev/null || exit 0; }
+case "$1" in
+	run)
+		jr_boot
+		while :; do "$0" tick; sleep 5; done ;;
+	status) jr_status ;;
+	*) jr_command "$@" ;;
+esac

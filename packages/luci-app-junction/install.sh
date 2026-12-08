@@ -18,18 +18,29 @@ if [ -n "$url" ] && command -v apk >/dev/null 2>&1 && wget -qO /tmp/luci-app-jun
 	say "the package didn't install, copying the files instead"
 fi
 
-# No package (or no apk): put the same files in place by hand.
+# No package: stage every required file before replacing the live installation.
 set -e
-get() { wget -qO "$2" "$RAW/$1"; }
-mkdir -p /www/luci-static/resources/view /usr/share/luci/menu.d /usr/share/rpcd/acl.d /etc/hotplug.d/iface
-[ -f /etc/config/junction ] || get junction.config /etc/config/junction
-get junction.sh /usr/sbin/junction && chmod 755 /usr/sbin/junction
-get junction.init /etc/init.d/junction && chmod 755 /etc/init.d/junction
-get junction.hotplug /etc/hotplug.d/iface/95-junction
-get junction.js /www/luci-static/resources/view/junction.js
-get menu.json /usr/share/luci/menu.d/luci-app-junction.json
-get acl.json /usr/share/rpcd/acl.d/luci-app-junction.json
-get junction.defaults /tmp/junction.defaults && sh /tmp/junction.defaults && rm -f /tmp/junction.defaults
+stage=$(mktemp -d /tmp/junction-install.XXXXXX)
+trap 'rm -rf "$stage"' EXIT
+for f in junction.sh junction.init junction-recovery.sh junction-recovery.init junction.hotplug junction.js menu.json acl.json junction.defaults junction.config; do
+	wget -qO "$stage/$f" "$RAW/$f"
+	test -s "$stage/$f"
+done
+sh -n "$stage/junction.sh"
+sh -n "$stage/junction-recovery.sh"
+mkdir -p /www/luci-static/resources/view /usr/share/luci/menu.d /usr/share/rpcd/acl.d /etc/hotplug.d/iface /usr/share/junction
+[ -f /etc/config/junction ] || cp "$stage/junction.config" /etc/config/junction
+for f in junction junction-recovery; do
+	cp "$stage/$f.sh" "/usr/sbin/$f"
+	cp "$stage/$f.init" "/etc/init.d/$f"
+	chmod 755 "/usr/sbin/$f" "/etc/init.d/$f"
+done
+printf '1.1-source\n' > /usr/share/junction/version
+cp "$stage/junction.hotplug" /etc/hotplug.d/iface/95-junction
+cp "$stage/junction.js" /www/luci-static/resources/view/junction.js
+cp "$stage/menu.json" /usr/share/luci/menu.d/luci-app-junction.json
+cp "$stage/acl.json" /usr/share/rpcd/acl.d/luci-app-junction.json
+sh "$stage/junction.defaults"
 rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null
 /etc/init.d/rpcd reload
 say "done (files copied). LuCI: Network > Junction. Shell: junction status"
