@@ -6,6 +6,10 @@ on:
     paths: ["packages/**", ".github/workflows/packages.yml"]
   workflow_dispatch:
 
+concurrency:
+  group: openwrt-packages-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -54,17 +58,24 @@ jobs:
           sh scripts/test_junction_rotation.sh
           sh -n packages/luci-app-junction/files/junction-recovery.sh
           python3 packages/luci-app-junction/tests/test_recovery.py
+          python3 packages/luci-app-junction/tests/test_installer.py
           python3 scripts/check_version_ui.py
 
       - name: Get the OpenWrt SDK
         if: steps.changed.outputs.go == '1'
         run: |
           sudo apt-get -qq update && sudo apt-get -qq install -y zstd rsync gawk >/dev/null
-          BASE="https://downloads.openwrt.org/releases/$OPENWRT/targets/$TARGET"
-          F=$(curl -fsSL "$BASE/" | grep -oE 'openwrt-sdk-[^"<>]+\.tar\.(zst|xz)' | head -n 1)
+          set -euo pipefail
+          BASE="https://downloads.cdn.openwrt.org/releases/$OPENWRT/targets/$TARGET"
+          # Bounded downloads: the previous job hung for its full 30-minute
+          # lifetime on an unbounded SDK curl. Use OpenWrt's CI CDN endpoint.
+          fetch() { curl -4 -fSL --connect-timeout 15 --max-time "$1" --speed-limit 1024 --speed-time 30 --retry 2 --retry-delay 3 --retry-all-errors "${@:2}"; }
+          F=$(fetch 60 "$BASE/" | grep -oE 'openwrt-sdk-[^"<>]+\.tar\.(zst|xz)' | sort -u | sed -n '1p')
           echo "SDK: $F"
           test -n "$F"
-          curl -fsSL "$BASE/$F" -o "sdk.${F##*.}"
+          fetch 300 "$BASE/$F" -o "sdk.${F##*.}"
+          fetch 60 "$BASE/sha256sums" -o sdk-sha256sums
+          awk -v name="$F" -v localname="sdk.${F##*.}" '$2==name || $2=="*"name {print $1 "  " localname; found=1} END {exit !found}' sdk-sha256sums | sha256sum -c -
           mkdir sdk
           tar -xf sdk.* -C sdk --strip-components=1
 

@@ -33,6 +33,14 @@ procd respawn policy. Stopping/crashing Junction does not stop recovery.
 - No automatic reboot, factory reset, firmware flash, regulatory-domain change,
   or unrelated WireGuard disable is performed.
 
+## Installation while package builds are unavailable
+
+The installer only selects recovery-capable 1.1 APKs. Older 1.0 releases are
+excluded. Set `JUNCTION_SOURCE_ONLY=1` when running the installer to stage and
+install the current source files directly, without querying or installing APKs.
+Source installs display `1.1-source`; package installs display their APK version.
+Update the Switchyard router plugin first so source toggles use RPC v19.
+
 ## Phone controls
 
 LuCI > Network > Junction shows watchdog state and installed package version.

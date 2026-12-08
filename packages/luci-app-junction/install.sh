@@ -5,8 +5,13 @@ REPO=soum91/switchyard
 RAW="https://raw.githubusercontent.com/$REPO/main/packages/luci-app-junction/files"
 say() { echo "junction: $*"; }
 
-url=$(wget -qO- "https://api.github.com/repos/$REPO/releases?per_page=40" 2>/dev/null \
-	| jsonfilter -e '@[*].assets[*].browser_download_url' 2>/dev/null | grep 'luci-app-junction.*\.apk$' | head -n 1)
+# Never select a pre-recovery 1.0 APK while a 1.1 package is still building.
+# JUNCTION_SOURCE_ONLY=1 installs the tested source files directly.
+url=
+if [ "${JUNCTION_SOURCE_ONLY:-0}" != 1 ]; then
+	url=$(wget -qO- "https://api.github.com/repos/$REPO/releases?per_page=40" 2>/dev/null \
+		| jsonfilter -e '@[*].assets[*].browser_download_url' 2>/dev/null | grep 'luci-app-junction-1\.1-.*\.apk$' | head -n 1)
+fi
 
 if [ -n "$url" ] && command -v apk >/dev/null 2>&1 && wget -qO /tmp/luci-app-junction.apk "$url"; then
 	say "installing ${url##*/}"

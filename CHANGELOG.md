@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — reliable Junction installation and SDK downloads
+
+- Restrict APK selection to recovery-capable Junction 1.1 releases and add `JUNCTION_SOURCE_ONLY=1` for staged source installs while packaging is unavailable. Three installer simulations verify old APK exclusion, new APK selection, and forced-source behavior.
+- Use OpenWrt's CI CDN endpoint for SDK downloads, add IPv4/connect/transfer/stall limits and retries, and verify the SDK archive against its published SHA256. Superseded package builds are cancelled to avoid stale releases.
+
 ## Unreleased — Junction 1.1: independent Wi-Fi recovery
 
 - Add a separate boot-enabled, procd-supervised recovery service. Expected-on APs missing for 60 seconds receive a radio-specific startup request; failed protected Junction edits restore a private per-radio snapshot. Persistent failures use a bounded AP-only fallback that pauses upstream clients on that radio and stops Junction/rotation.
