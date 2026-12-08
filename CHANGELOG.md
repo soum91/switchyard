@@ -1,5 +1,13 @@
 # Changelog
 
+## [build-41] - 2026-12-08
+
+## Verified changes since build-40
+
+- Never disable or reload wireless from Junction health monitoring ([`a00001d6`](https://github.com/soum91/switchyard/commit/a00001d60d982d05f24289f56edabf44defea962); `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.sh`, `scripts/test_junction_rotation.sh`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-40...build-41)
+
 ## Unreleased — preserve upstreams during health checks
 
 - Remove the 90-second automatic disable/reload behavior for managed sources. Health monitoring marks a link unavailable without changing its saved enabled state or reloading Wi-Fi, including after a daemon restart. A lost link remains eligible for netifd reconnection.
