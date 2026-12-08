@@ -1,5 +1,13 @@
 # Changelog
 
+## [build-38] - 2026-12-08
+
+## Verified changes since build-37
+
+- Decouple device discovery from router status polling and bound wireless reads ([`b35cee2a`](https://github.com/soum91/switchyard/commit/b35cee2a02bfdf9d5e65e2f9ae9d389752510ac8); `Switchyard/Router/RouterModel.swift`, `Switchyard/Router/RouterPages.swift`, `Switchyard/Router/RouterSources.swift`, and 5 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-37...build-38)
+
 ## [build-39] - 2026-12-08
 
 ## Verified changes since build-37
