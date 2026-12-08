@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.40",
+          "buildVersion": "40",
+          "date": "2026-12-08T01:20:59Z",
+          "localizedDescription": "- Restore dual-band scans with alternate interfaces and kernel BSS cache fallback (4ce925b)\n- docs: record factual changes for build-38 [skip ci] (4943fe4)\n- docs: record factual changes for build-39 [skip ci] (6932d11)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-40/Switchyard-1.0.40-build-40.ipa",
+          "size": 1643996,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.39",
           "buildVersion": "39",
           "date": "2026-12-08T01:13:17Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-14/Switchyard-1.0.0-build-14.ipa",
           "size": 854705,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.13",
-          "buildVersion": "13",
-          "date": "2026-11-10T05:31:29Z",
-          "localizedDescription": "- TP-Link: add Diagnose this router (read-only page discovery with checked Copy, Share, Save) (12f3fa0)\n- docs: record factual changes for build-12 [skip ci] (b25fbbc)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-13/Switchyard-1.0.0-build-13.ipa",
-          "size": 847396,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.39",
-      "versionDate": "2026-12-08T01:13:17Z",
-      "versionDescription": "- Fix ucode declaration order causing RPC v16 status rollback (527b034)\n- Decouple device discovery from router status polling and bound wireless reads (b35cee2)\n- docs: record factual changes for build-37 [skip ci] (168834d)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-39/Switchyard-1.0.39-build-39.ipa",
-      "size": 1642522,
+      "version": "1.0.40",
+      "versionDate": "2026-12-08T01:20:59Z",
+      "versionDescription": "- Restore dual-band scans with alternate interfaces and kernel BSS cache fallback (4ce925b)\n- docs: record factual changes for build-38 [skip ci] (4943fe4)\n- docs: record factual changes for build-39 [skip ci] (6932d11)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-40/Switchyard-1.0.40-build-40.ipa",
+      "size": 1643996,
       "appPermissions": {}
     }
   ],
