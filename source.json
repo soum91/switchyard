@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.41",
+          "buildVersion": "41",
+          "date": "2026-12-08T02:00:12Z",
+          "localizedDescription": "- Never disable or reload wireless from Junction health monitoring (a00001d)\n- docs: record factual changes for build-40 [skip ci] (eeb4eb6)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-41/Switchyard-1.0.41-build-41.ipa",
+          "size": 1644000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.40",
           "buildVersion": "40",
           "date": "2026-12-08T01:20:59Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-15/Switchyard-1.0.0-build-15.ipa",
           "size": 862749,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.14",
-          "buildVersion": "14",
-          "date": "2026-11-10T06:08:25Z",
-          "localizedDescription": "- TP-Link: decrypt bare encrypted replies; diagnosis tries request styles (f4b6910)\n- docs: record factual changes for build-13 [skip ci] (7fbe1b9)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-14/Switchyard-1.0.0-build-14.ipa",
-          "size": 854705,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.40",
-      "versionDate": "2026-12-08T01:20:59Z",
-      "versionDescription": "- Restore dual-band scans with alternate interfaces and kernel BSS cache fallback (4ce925b)\n- docs: record factual changes for build-38 [skip ci] (4943fe4)\n- docs: record factual changes for build-39 [skip ci] (6932d11)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-40/Switchyard-1.0.40-build-40.ipa",
-      "size": 1643996,
+      "version": "1.0.41",
+      "versionDate": "2026-12-08T02:00:12Z",
+      "versionDescription": "- Never disable or reload wireless from Junction health monitoring (a00001d)\n- docs: record factual changes for build-40 [skip ci] (eeb4eb6)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-41/Switchyard-1.0.41-build-41.ipa",
+      "size": 1644000,
       "appPermissions": {}
     }
   ],
