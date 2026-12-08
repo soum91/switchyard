@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.39",
+          "buildVersion": "39",
+          "date": "2026-12-08T01:13:17Z",
+          "localizedDescription": "- Fix ucode declaration order causing RPC v16 status rollback (527b034)\n- Decouple device discovery from router status polling and bound wireless reads (b35cee2)\n- docs: record factual changes for build-37 [skip ci] (168834d)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-39/Switchyard-1.0.39-build-39.ipa",
+          "size": 1642522,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.37",
           "buildVersion": "37",
           "date": "2026-12-07T06:23:36Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-12/Switchyard-1.0.0-build-12.ipa",
           "size": 804053,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.11",
-          "buildVersion": "11",
-          "date": "2026-11-06T21:21:41Z",
-          "localizedDescription": "- Internet sources: always show Add a source, and say which radio is taken by what (62bbd94)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-11/Switchyard-1.0.0-build-11.ipa",
-          "size": 803655,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.37",
-      "versionDate": "2026-12-07T06:23:36Z",
-      "versionDescription": "- Fix FlareStore three-component versioning and enforce source publication (d9cafaa)\n- docs: record factual changes for junction-build-15 [skip ci] (6008ff1)\n- docs: record factual changes for build-36 [skip ci] (8b5b040)\n- Skip speed probes without eligible alternatives and fail closed on disabled rotation (6c113c7)\n- docs: record factual changes for lightsout-build-12 [skip ci] (60fc98c)\n- docs: record factual changes for junction-build-13 [skip ci] (7284345)\n- docs: record factual changes for junction-build-12 [skip ci] (90f26e2)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-37/Switchyard-1.0.37-build-37.ipa",
-      "size": 1637833,
+      "version": "1.0.39",
+      "versionDate": "2026-12-08T01:13:17Z",
+      "versionDescription": "- Fix ucode declaration order causing RPC v16 status rollback (527b034)\n- Decouple device discovery from router status polling and bound wireless reads (b35cee2)\n- docs: record factual changes for build-37 [skip ci] (168834d)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-39/Switchyard-1.0.39-build-39.ipa",
+      "size": 1642522,
       "appPermissions": {}
     }
   ],
