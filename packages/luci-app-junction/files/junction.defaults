@@ -27,5 +27,9 @@ fi
 /etc/init.d/junction-recovery enable
 /etc/init.d/junction-recovery start
 /etc/init.d/junction enable
-/etc/init.d/junction restart
+if /etc/init.d/junction running >/dev/null 2>&1; then
+	/etc/init.d/junction restart
+else
+	/etc/init.d/junction start
+fi
 exit 0

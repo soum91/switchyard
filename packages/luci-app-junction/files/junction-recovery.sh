@@ -11,6 +11,27 @@ jr_init() {
 	mkdir -p "$JR_DIR" "$JR_RUN"
 	chmod 700 "$JR_DIR" "$JR_RUN"
 }
+# Stock OpenWrt BusyBox omits the optional timeout applet. Keep command
+# deadlines self-contained rather than silently skipping every health check.
+jr_timeout() {
+	local seconds=$1 pid timer sleeper rc=0
+	shift
+	"$@" & pid=$!
+	(
+		sleeper=
+		trap '[ -z "$sleeper" ] || kill "$sleeper" 2>/dev/null; exit 0' TERM INT
+		sleep "$seconds" & sleeper=$!
+		wait "$sleeper" || exit 0
+		kill -TERM "$pid" 2>/dev/null || exit 0
+		sleep 1 & sleeper=$!
+		wait "$sleeper" || exit 0
+		kill -KILL "$pid" 2>/dev/null || :
+	) & timer=$!
+	wait "$pid" || rc=$?
+	kill "$timer" 2>/dev/null || :
+	wait "$timer" 2>/dev/null || :
+	return "$rc"
+}
 jr_radios() { uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'; }
 jr_sections() {
 	local s
@@ -44,7 +65,8 @@ jr_expected() {
 # Unknown RPC results are 'unknown', never evidence of an outage.
 jr_health() {
 	local j names n info reply state s found=0 expected=0 cac=0
-	j=$(timeout 5 ubus call network.wireless status 2>/dev/null) || return 2
+	JR_HEALTH_REASON=status-unavailable
+	j=$(jr_timeout 5 ubus call network.wireless status 2>/dev/null) || return 2
 	[ -n "$(printf '%s' "$j" | jsonfilter -e "@.$1")" ] || return 2
 	names=$(printf '%s' "$j" | jsonfilter -e "@.$1.interfaces[*].ifname")
 	for s in $(jr_sections "$1"); do
@@ -53,16 +75,17 @@ jr_health() {
 	done
 	for n in $names; do
 		case "$n" in *[!A-Za-z0-9_.-]*|'') continue ;; esac
-		info=$(timeout 3 iw dev "$n" info 2>/dev/null) || continue
+		info=$(jr_timeout 3 iw dev "$n" info 2>/dev/null) || continue
 		printf '%s\n' "$info" | grep -q 'type AP$' || continue
-		reply=$(timeout 3 ubus call "hostapd.$n" get_status 2>/dev/null) || continue
+		reply=$(jr_timeout 3 ubus call "hostapd.$n" get_status 2>/dev/null) || continue
 		state=$(printf '%s' "$reply" | jsonfilter -e '@.status')
 		[ "$(printf '%s' "$reply" | jsonfilter -e '@.dfs.cac_active')" != true ] || cac=1
 		[ "$state" != ENABLED ] || found=$((found + 1))
 	done
 	[ "$expected" -eq 0 ] && return 1
-	[ "$found" -eq "$expected" ] && return 0
-	[ "$cac" = 0 ] || return 2
+	[ "$found" -ne "$expected" ] || { JR_HEALTH_REASON=healthy; return 0; }
+	[ "$cac" = 0 ] || { JR_HEALTH_REASON=dfs-check; return 2; }
+	JR_HEALTH_REASON=ap-missing
 	return 1
 }
 jr_snapshot() {
@@ -129,7 +152,7 @@ jr_restore() {
 	printf 'restored\n' > "$JR_RUN/$r.action"
 	printf '%s\n' "$(jr_now)" > "$JR_RUN/$r.attempt"
 	jr_hash "$r" > "$JR_RUN/$r.observed"
-	timeout 15 wifi reload "$r" >/dev/null 2>&1
+	jr_timeout 15 wifi reload "$r" >/dev/null 2>&1
 	jr_log "$r: restored wireless snapshot; Junction and rotation stopped"
 }
 jr_rescue() {
@@ -162,7 +185,7 @@ jr_rescue() {
 	printf 'ap-only\n' > "$JR_RUN/$r.action"
 	printf '%s\n' "$(jr_now)" > "$JR_RUN/$r.attempt"
 	jr_hash "$r" > "$JR_RUN/$r.observed"
-	timeout 15 wifi reload "$r" >/dev/null 2>&1
+	jr_timeout 15 wifi reload "$r" >/dev/null 2>&1
 	jr_log "$r: AP-only rescue; upstream clients paused on this radio"
 }
 jr_tick_radio() {
@@ -186,9 +209,10 @@ jr_tick_radio() {
 			rm -f "$JR_RUN/$r.down" "$JR_RUN/$r.good" "$JR_RUN/$r.action" "$JR_RUN/$r.attempt"
 		fi
 		# Never fight a manually disabled radio or AP.
-		jr_expected "$r" || { rm -f "$JR_RUN/$r.down"; return 0; }
+		jr_expected "$r" || { printf 'off\n' > "$JR_RUN/$r.observation"; rm -f "$JR_RUN/$r.down"; return 0; }
 	fi
 	rc=0; jr_health "$r" || rc=$?
+	printf '%s\n' "$JR_HEALTH_REASON" > "$JR_RUN/$r.observation"
 	[ "$rc" != 2 ] || { rm -f "$JR_RUN/$r.down" "$JR_RUN/$r.good"; return 0; }
 	if [ "$rc" = 0 ]; then
 		rm -f "$JR_RUN/$r.down"
@@ -206,7 +230,11 @@ jr_tick_radio() {
 		# A recovered radio resets retry budgeting only after 15s of health.
 		rm -f "$JR_RUN/$r.action" "$JR_RUN/$r.attempt"
 		[ "$hash" = "$(cat "$JR_DIR/$r/hash" 2>/dev/null || true)" ] && return 0
-		jr_snapshot "$r" && printf '%s\n' "$hash" > "$JR_RUN/$r.observed"
+		if jr_snapshot "$r"; then
+			printf '%s\n' "$hash" > "$JR_RUN/$r.observed"
+		else
+			printf 'snapshot-blocked\n' > "$JR_RUN/$r.observation"
+		fi
 		return 0
 	fi
 	rm -f "$JR_RUN/$r.good"
@@ -221,7 +249,7 @@ jr_tick_radio() {
 		# No configuration mutation: start an expected-on radio after an outage.
 		printf 'retry\n' > "$JR_RUN/$r.action"
 		printf '%s\n' "$now" > "$JR_RUN/$r.attempt"
-		timeout 15 wifi up "$r" >/dev/null 2>&1
+		jr_timeout 15 wifi up "$r" >/dev/null 2>&1
 		jr_log "$r: AP missing for 60s; requested radio startup"
 	elif [ "$action" != ap-only ] && [ $((now-$(cat "$JR_RUN/$r.attempt"))) -ge 60 ]; then
 		jr_rescue "$r"
@@ -235,18 +263,19 @@ jr_tick() {
 	for r in $(jr_radios); do jr_valid "$r" && jr_tick_radio "$r" "$now"; done
 }
 jr_status() {
-	local r sep='' state age since now alive running=false
+	local r sep='' state age since now alive observation running=false
 	now=$(jr_now)
 	alive=$(cat "$JR_RUN/alive" 2>/dev/null || true)
 	case "$alive" in ''|*[!0-9]*) ;; *) [ $((now-alive)) -gt 20 ] || running=true ;; esac
 	printf '{"running":%s,"enabled":%s,"radios":[' "$running" "$([ "$(uci -q get junction.main.recovery_enabled)" != 0 ] && echo true || echo false)"
 	for r in $(jr_radios); do
 		jr_valid "$r" || continue
-		state=$(cat "$JR_RUN/$r.action" 2>/dev/null || true); state=${state:-watching}
+		observation=$(cat "$JR_RUN/$r.observation" 2>/dev/null || true); observation=${observation:-warming-up}
+		state=$(cat "$JR_RUN/$r.action" 2>/dev/null || true); state=${state:-$observation}
 		[ ! -f "$JR_DIR/$r/pending" ] || state=protected-change
 		since=$(cat "$JR_RUN/$r.down" 2>/dev/null || true); age=0
 		[ -z "$since" ] || age=$((now-since))
-		printf '%s{"radio":"%s","state":"%s","down_seconds":%s,"backup":%s}' "$sep" "$r" "$state" "$age" "$([ -s "$JR_DIR/$r/config" ] && echo true || echo false)"
+		printf '%s{"radio":"%s","state":"%s","observation":"%s","down_seconds":%s,"backup":%s}' "$sep" "$r" "$state" "$observation" "$age" "$([ -s "$JR_DIR/$r/config" ] && echo true || echo false)"
 		sep=,
 	done
 	printf ']}\n'

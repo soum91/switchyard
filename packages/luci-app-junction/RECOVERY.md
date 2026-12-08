@@ -35,10 +35,10 @@ procd respawn policy. Stopping/crashing Junction does not stop recovery.
 
 ## Installation while package builds are unavailable
 
-The installer only selects recovery-capable 1.1 APKs. Older 1.0 releases are
+The installer only selects recovery-capable 1.1.1 APKs. Older 1.0/1.1 releases are
 excluded. Set `JUNCTION_SOURCE_ONLY=1` when running the installer to stage and
 install the current source files directly, without querying or installing APKs.
-Source installs display `1.1-source`; package installs display their APK version.
+Source installs display `1.1.1-source`; package installs display their APK version.
 Update the Switchyard router plugin first so source toggles use RPC v19.
 
 ## Phone controls
@@ -62,6 +62,14 @@ configured, enabled AP, preserves its credentials, and pauses that radio's stati
 interfaces. It refuses to overwrite pending external wireless edits. If restoring
 an old source would require a network interface since removed by the user, local
 AP rescue is the fallback; network/firewall files are not blindly restored.
+
+## Stock OpenWrt dependencies
+
+The watchdog uses its own bounded command runner; it does not require the optional
+BusyBox `timeout` applet or a network download to install it. Status separates a
+live heartbeat from each radio's last observation (`healthy`, `status-unavailable`,
+`dfs-check`, `ap-missing`, `off`, or `snapshot-blocked`). A running heartbeat alone
+is not evidence that a radio backup is ready.
 
 ## Validation and limits
 

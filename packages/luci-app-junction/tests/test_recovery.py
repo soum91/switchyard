@@ -274,5 +274,23 @@ jr_pause() {{ uci set junction.main.enabled=0; uci set junction.main.rotation_mo
         self.runsh('jr_boot',5)
         self.assertTrue((self.root/'persistent/radio0/config').exists())
 
+    def test_stock_openwrt_without_optional_timeout_applet(self):
+        timeout=self.root/'bin/timeout'
+        timeout.write_text('#!/bin/sh\necho timeout-unavailable >&2\nexit 127\n')
+        timeout.chmod(0o755)
+        self.tick(100); self.tick(115)
+        self.assertTrue((self.root/'persistent/radio0/config').exists())
+        self.assertTrue((self.root/'persistent/radio1/config').exists())
+        status=json.loads(self.runsh('jr_status',120))
+        self.assertTrue(all(r['backup'] for r in status['radios']))
+        self.assertTrue(all(r['observation']=='healthy' for r in status['radios']))
+    def test_portable_deadline_stops_command_ignoring_term(self):
+        import time
+        start=time.monotonic()
+        self.runsh('! jr_timeout 1 sh -c \'trap "" TERM; exec sleep 30\'')
+        self.assertLess(time.monotonic()-start,8)
+    def test_portable_deadline_preserves_command_exit_status(self):
+        self.runsh('rc=0; jr_timeout 3 sh -c "exit 7" || rc=$?; [ "$rc" = 7 ]')
+
 
 if __name__ == '__main__': unittest.main(verbosity=2)

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — recovery on stock OpenWrt BusyBox
+
+- Replace the optional external `timeout` utility with a self-contained bounded command runner. Stock OpenWrt disables the BusyBox timeout applet by default; its absence previously left a live watchdog unable to observe AP health or create snapshots.
+- Add per-radio observation state to recovery status so unavailable checks, DFS waits, health and blocked snapshots are distinguishable from service liveness. Source installation now verifies the recovery heartbeat before reporting success, and first-start Junction setup avoids an unnecessary stop of a nonexistent service.
+- Add regression coverage for a missing timeout applet, command exit codes and forced termination of a command that ignores SIGTERM. Physical readiness must still be checked after the update.
+
 ## Unreleased — reliable Junction installation and SDK downloads
 
 - Restrict APK selection to recovery-capable Junction 1.1 releases and add `JUNCTION_SOURCE_ONLY=1` for staged source installs while packaging is unavailable. Three installer simulations verify old APK exclusion, new APK selection, and forced-source behavior.

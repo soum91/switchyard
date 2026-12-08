@@ -25,11 +25,14 @@ apk() { echo 'unexpected APK execution' >&2; return 1; }
         out,_=self.check_selection(0,'https://example.invalid/luci-app-junction-1.0-build-15.apk')
         self.assertIn('SELECTED=\n',out)
     def test_current_recovery_package_selected(self):
-        url='https://example.invalid/luci-app-junction-1.1-build-18.apk'
+        url='https://example.invalid/luci-app-junction-1.1.1-build-19.apk'
         out,_=self.check_selection(0,'https://example.invalid/luci-app-junction-1.0-build-15.apk\n'+url)
         self.assertIn('SELECTED='+url,out)
+    def test_pre_fix_1_1_package_is_never_selected(self):
+        out,_=self.check_selection(0,'https://example.invalid/luci-app-junction-1.1-build-18.apk')
+        self.assertIn('SELECTED=\n',out)
     def test_forced_source_does_not_query_or_install_apk(self):
-        out,calls=self.check_selection(1,'https://example.invalid/luci-app-junction-1.1-build-18.apk')
+        out,calls=self.check_selection(1,'https://example.invalid/luci-app-junction-1.1.1-build-19.apk')
         self.assertEqual(calls,'')
         self.assertIn('SELECTED=\n',out)
 
