@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — preserve upstreams during health checks
+
+- Remove the 90-second automatic disable/reload behavior for managed sources. Health monitoring marks a link unavailable without changing its saved enabled state or reloading Wi-Fi, including after a daemon restart. A lost link remains eligible for netifd reconnection.
+- Explicit source edits and opt-in rotation retain their existing behavior. Physical diagnosis of the reported radio outage remains pending; already-disabled sources are not silently re-enabled.
+
 ## [build-40] - 2026-12-08
 
 ## Verified changes since build-38

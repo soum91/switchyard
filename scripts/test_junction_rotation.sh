@@ -74,3 +74,8 @@ ROTATION_MODE=off NEXT_ROTATION=0
 rotate_sources
 [ "$NEXT_ROTATION" = 0 ]
 echo 'speed probe parsing, comparison and global disable tests passed'
+
+# Ordinary health checks are read-only with respect to Wi-Fi configuration.
+check_body="$(sed -n '/^check() {/,/^}/p' "$src")"
+! printf '%s\n' "$check_body" | grep -Eq 'giveup|uci (set|commit)|wifi reload|ifdown'
+echo 'health checks preserve wireless configuration'

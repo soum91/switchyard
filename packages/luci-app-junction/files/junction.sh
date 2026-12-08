@@ -138,17 +138,12 @@ check() {
 			[ "$rotate" = 1 ] && [ "$anchor" != 1 ] && reason="rotation standby"
 		elif [ "$UP" != 1 ] || [ -z "$IP" ] || [ -z "$GW" ]; then
 			st=0; reason=down; h=; oks=0; fails=0; low=0
-			eval "man=\$MAN_$i; ds=\$DS_$i; seen=\$SEEN_$i"
-			if [ "$man" = 1 ] && [ "$seen" != 1 ] && [ "$anchor" != 1 ] && [ "$rotate" != 1 ]; then
-				now=$(date +%s)
-				[ -n "$ds" ] || { ds=$now; eval "DS_$i=\$now"; }
-				if [ $((now - ds)) -ge "$GIVEUP" ]; then
-					giveup "$i"
-					en=0; reason="couldn't connect, turned off"
-				else
-					reason="connecting ($((now - ds)) s)"
-				fi
-			fi
+			# Health checks must never mutate wireless configuration. A source
+			# stays enabled and netifd/wpa_supplicant can reconnect it.
+			eval "ds=\$DS_$i"
+			now=$(date +%s)
+			[ -n "$ds" ] || { ds=$now; eval "DS_$i=\$now"; }
+			reason="waiting for connection ($((now - ds)) s)"
 		else
 			eval "DS_$i=; SEEN_$i=1"
 			ensure_table "$i"
@@ -200,22 +195,6 @@ check() {
 		eval "W_$i=\$w"
 		i=$((i + 1))
 	done
-}
-
-GIVEUP=90
-# A radio that's trying to join a network it can't reach keeps its own Wi-Fi down while it waits,
-# so a source Junction added that hasn't connected in 90 s is switched off (the app can turn it on again).
-giveup() {
-	local i=$1 iface sec ssid radio
-	eval "iface=\$IF_$i; sec=\$SEC_$i"
-	ssid=$(uci -q get "wireless.jc_$iface.ssid")
-	radio=$(uci -q get "wireless.jc_$iface.device")
-	uci -q set "wireless.jc_$iface.disabled=1"
-	uci -q set "junction.$sec.enabled=0"
-	uci -q commit wireless
-	uci -q commit junction
-	log "couldn't connect to ${ssid:-$iface} for $GIVEUP s (wrong password, out of range, or not on that radio's band); turned it off so your own Wi-Fi on that radio comes back"
-	[ -z "$radio" ] || ( wifi reload "$radio" ) >/dev/null 2>&1 </dev/null &
 }
 
 # Each source's own table, so pings from its address (and its marked connections) always leave
