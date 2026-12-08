@@ -14,6 +14,8 @@ final class RouterModel: ObservableObject {
     @Published var clientsUpdated: Date?
     @Published var clientError: String?
     private var loadingClients = false
+    private var refreshing = false
+    @Published private(set) var identifyingClients = false
     @Published var wifi: RWifi?
     @Published var domains: RDomains?
     @Published var sys: RSys?
@@ -30,7 +32,7 @@ final class RouterModel: ObservableObject {
         poller = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
-                try? await Task.sleep(for: .seconds(seconds))
+                try? await Task.sleep(for: .seconds(self?.error == nil ? seconds : max(seconds, 12)))
             }
         }
     }
@@ -41,6 +43,9 @@ final class RouterModel: ObservableObject {
     }
 
     func refresh() async {
+        guard !refreshing, !identifyingClients else { return }
+        refreshing = true
+        defer { refreshing = false }
         do {
             let s = try decodeJSON(RStatus.self, try await link.call("status"))
             if let rx = s.up?.rx, let tx = s.up?.tx {
@@ -87,12 +92,14 @@ final class RouterModel: ObservableObject {
         }
     }
 
-    func loadClients() async {
+    func loadClients(discover: Bool = false) async {
         guard !loadingClients else { return }
         loadingClients = true
-        defer { loadingClients = false }
+        identifyingClients = discover
+        defer { loadingClients = false; identifyingClients = false }
         do {
-            let response = try await link.call("clients", [:], timeout: 30)
+            let args: [String: Any] = discover ? ["discover": true] : [:]
+            let response = try await link.call("clients", args, timeout: 30)
             clients = try decodeJSON(RClients.self, response)
             clientsUpdated = Date()
             clientError = nil

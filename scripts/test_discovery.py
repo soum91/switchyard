@@ -7,6 +7,14 @@ ssdp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ssdp)
 
 class DiscoveryTests(unittest.TestCase):
+    def test_dashboard_does_not_run_client_discovery(self):
+        plugin = (ROOT / "router/switchyard").read_text()
+        status = plugin.split("function status() {", 1)[1].split("function wifiConfig()", 1)[0]
+        self.assertNotIn("clientList(", status)
+        self.assertNotIn("enrichClients(", status)
+        self.assertIn("cachedClientCount()", status)
+        self.assertIn("clientMetadata(map, order, discover)", plugin)
+
     def test_response(self):
         self.assertEqual(ssdp.headers(b"HTTP/1.1 200 OK\r\nST: urn:schemas-upnp-org:device:MediaRenderer:1\r\nSERVER: Example\r\n")["server"], "Example")
 

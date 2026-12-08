@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 15;
+const VERSION = 16;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -78,6 +78,23 @@ function err(msg) {
 	return { error: msg };
 }
 
+function readJSON(path) {
+	try { return json(readfile(path) || ''); }
+	catch (e) { return null; }
+}
+
+// Count local Wi-Fi associations in a separate process, never in status RPC.
+function cachedClientCount() {
+	let now = time();
+	let last = num(readTrim('/tmp/switchyard-count-attempt') || '0');
+	if (now - last >= 20 && access('/usr/libexec/switchyard-client-count.uc')) {
+		writefile('/tmp/switchyard-count-attempt', '' + now);
+		bg('ucode /usr/libexec/switchyard-client-count.uc');
+	}
+	let snapshot = readJSON('/tmp/switchyard-client-count.json');
+	return snapshot && snapshot.at && now - snapshot.at <= 60 ? snapshot.count : null;
+}
+
 function readTrim(path) {
 	let s = readfile(path);
 	return s ? trim(s) : null;
@@ -87,7 +104,7 @@ function readTrim(path) {
 // network facts
 
 function ifaceDump() {
-	let d = js('ubus call network.interface dump');
+	let d = js('ubus -t 2 call network.interface dump');
 	return (d && d.interface) ? d.interface : [];
 }
 
@@ -133,7 +150,7 @@ function warpIface(c) {
 }
 
 function wirelessStatus() {
-	let w = js('ubus call network.wireless status');
+	let w = js('ubus -t 2 call network.wireless status');
 	return w ? w : {};
 }
 
@@ -177,7 +194,7 @@ function wgHandshakeAge(dev) {
 // iwinfo is served by rpcd itself, so "ubus call iwinfo" from inside this plugin deadlocks rpcd.
 // Use the iwinfo command line tool instead (it talks to the driver directly).
 function iwInfo(dev) {
-	let out = sh('iwinfo ' + shq(dev) + ' info 2>/dev/null');
+	let out = sh('timeout 2 iwinfo ' + shq(dev) + ' info 2>/dev/null');
 	if (!length(out))
 		return null;
 	let r = {};
@@ -199,7 +216,7 @@ function iwInfo(dev) {
 function iwAssoc(dev) {
 	let out = [];
 	let cur = null;
-	let ls = lines(sh('iwinfo ' + shq(dev) + ' assoclist 2>/dev/null'));
+	let ls = lines(sh('timeout 2 iwinfo ' + shq(dev) + ' assoclist 2>/dev/null'));
 	for (let i = 0; i < length(ls); i++) {
 		let m = match(ls[i], /^([0-9A-Fa-f:]{17})[[:space:]]+(-?[0-9]+) dBm.* ([0-9]+) ms ago/);
 		if (m) {
@@ -222,7 +239,7 @@ function iwAssoc(dev) {
 function iwScan(dev) {
 	let out = [];
 	let cur = null;
-	let ls = lines(sh('iwinfo ' + shq(dev) + ' scan 2>/dev/null'));
+	let ls = lines(sh('timeout 12 iwinfo ' + shq(dev) + ' scan 2>/dev/null'));
 	for (let i = 0; i < length(ls); i++) {
 		let m = match(ls[i], /Address: ([0-9A-Fa-f:]{17})/);
 		if (m) {
@@ -459,7 +476,7 @@ function stationList(dev) {
 	let driver = iwAssoc(dev);
 	for (let i = 0; i < length(driver); i++)
 		out[lc(driver[i].mac)] = driver[i];
-	let raw = lines(sh('iw dev ' + shq(dev) + ' station dump 2>/dev/null'));
+	let raw = lines(sh('timeout 2 iw dev ' + shq(dev) + ' station dump 2>/dev/null'));
 	let current = null;
 	for (let i = 0; i < length(raw); i++) {
 		let m = match(trim(raw[i]), /^Station ([0-9A-Fa-f:]{17}) /);
@@ -507,7 +524,7 @@ function clientAPs() {
 		push(out, ifs[i]);
 		seen[ifs[i].ifname] = true;
 	}
-	let objects = lines(sh("ubus list 'hostapd.*' 2>/dev/null"));
+	let objects = lines(sh("ubus -t 2 list 'hostapd.*' 2>/dev/null"));
 	for (let i = 0; i < length(objects); i++) {
 		let m = match(trim(objects[i]), /^hostapd[.]([a-zA-Z0-9_.-]+)$/);
 		if (m && !seen[m[1]] && !uplinks[m[1]]) {
@@ -584,7 +601,33 @@ function enrichClients(map, order) {
 	}
 }
 
-function clientList(c) {
+// Identification is user-initiated, not part of the polling path.
+const META_FIELDS = ['fvendor', 'fclass', 'fmodel', 'fname', 'ssdp', 'ssdpTypes', 'services', 'model', 'mdns'];
+function clientMetadata(map, order, discover) {
+	let path = '/tmp/switchyard-client-meta.json';
+	let old = readJSON(path);
+	if (discover) {
+		enrichClients(map, order);
+		let devices = {};
+		for (let mac in map) {
+			let x = map[mac];
+			let row = { ip: x.i || null };
+			for (let k in META_FIELDS) if (x[k] != null) row[k] = x[k];
+			devices[mac] = row;
+		}
+		writefile(path + '.tmp', sprintf('%J', { at: time(), devices: devices }));
+		rename(path + '.tmp', path);
+	}
+	else if (old && old.at && time() - old.at < 300 && old.devices) {
+		for (let mac in map) {
+			let x = map[mac], row = old.devices[mac];
+			if (!row || !x.i || x.i != row.ip) continue;
+			for (let k in META_FIELDS) if (row[k] != null) x[k] = row[k];
+		}
+	}
+}
+
+function clientList(c, discover) {
 	let leases = {};
 	let ls = lines(readfile('/tmp/dhcp.leases'));
 	for (let i = 0; i < length(ls); i++) {
@@ -686,7 +729,7 @@ function clientList(c) {
 			x.x = true;
 		push(out, x);
 	}
-	enrichClients(map, order);
+	clientMetadata(map, order, discover);
 
 	let offline = [];
 	for (let mac in blocked) {
@@ -808,8 +851,8 @@ function addGuest(c, ssid, key) {
 
 function status() {
 	let c = cursor();
-	let board = js('ubus call system board') || {};
-	let info = js('ubus call system info') || {};
+	let board = js('ubus -t 2 call system board') || {};
+	let info = js('ubus -t 2 call system info') || {};
 	let dump = ifaceDump();
 	let up = upstream(dump);
 
@@ -855,7 +898,7 @@ function status() {
 		}
 		// with Junction, count its working sources rather than every link that has a route
 		if (access('/usr/sbin/junction')) {
-			let jst = js('/usr/sbin/junction status');
+			let jst = readJSON('/tmp/junction.json');
 			if (jst && jst.enabled && jst.uplinks) {
 				let k = 0;
 				for (let u in jst.uplinks)
@@ -869,7 +912,7 @@ function status() {
 
 	let wn = warpIface(c);
 	if (wn) {
-		let st = js('ubus call network.interface.' + wn + ' status') || {};
+		let st = js('ubus -t 2 call network.interface.' + wn + ' status') || {};
 		res.warp = {
 			iface: wn,
 			up: st.up ? true : false,
@@ -884,8 +927,7 @@ function status() {
 	res.led = { off: ledsOff(), n: length(ledNames()), sch: sch.on, offAt: sch.offAt, onAt: sch.onAt, pkg: sch.pkg ? true : false };
 	res.nw = { on: netwatchOn(), n: length(lines(readfile(NETWATCH))) };
 	res.guest = { on: guestOn(c) };
-	let cl = clientList(c);
-	res.clients = length(cl.c);
+	res.clients = cachedClientCount();
 
 	let df = lines(sh('df -k /overlay 2>/dev/null'));
 	if (length(df) > 1) {
@@ -1451,7 +1493,7 @@ function hasJunction() {
 function uplinks() {
 	if (!hasJunction())
 		return { installed: false };
-	let st = js('/usr/sbin/junction status') || {};
+	let st = readJSON('/tmp/junction.json') || {};
 	st.installed = true;
 	let c = cursor();
 	let cfg = [];
@@ -1611,7 +1653,7 @@ return {
 	switchyard: {
 		version: { call: wrap(function(a) { return { v: VERSION }; }) },
 		status: { call: wrap((a) => status()) },
-		clients: { call: wrap((a) => clientList(cursor())) },
+		clients: { args: { discover: true }, call: wrap((a) => clientList(cursor(), a.discover == true)) },
 		kick: { args: { mac: 'mac', ban: 0 }, call: wrap(kick) },
 		block: { args: { mac: 'mac', on: true }, call: wrap(block) },
 		adblock: { args: { on: true }, call: wrap(setAdblock) },

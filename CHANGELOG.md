@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — router RPC responsiveness
+
+- RPC v16 removes full client discovery from dashboard status polling. Associated-client counts are collected by a throttled background worker, and Junction state is read directly from its atomic status file. Unknown/stale counts are not treated as zero.
+- Device fingerprinting, mDNS and SSDP discovery now run only on explicit identification refresh; ordinary client refreshes reuse matching cached metadata. Added bounded read-only wireless queries, nonoverlapping dashboard refreshes, and slower Sources/Devices polling. Removed misleading reboot advice on RPC timeouts.
+- No Wi-Fi, source, MAC address or routing configuration changes. Actual router responsiveness and worker execution need device validation.
+
 ## [build-37] - 2026-12-07
 
 ## Verified changes since build-36

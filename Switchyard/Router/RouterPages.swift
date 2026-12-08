@@ -41,6 +41,19 @@ struct ClientsView: View {
                 }
             }
             Section {
+                Button {
+                    Task { await model.loadClients(discover: true) }
+                } label: {
+                    HStack {
+                        Label("Refresh device identification", systemImage: "magnifyingglass")
+                        if model.identifyingClients { Spacer(); ProgressView() }
+                    }
+                }
+                .disabled(model.identifyingClients)
+            } footer: {
+                Text("On-demand network discovery. Ordinary refreshes use local association data and cached names.")
+            }
+            Section {
                 ForEach(filtered(confirmed)) { c in row(c, online: true) }
                 if confirmed.isEmpty { Text("No confirmed local Wi-Fi associations").foregroundStyle(.secondary) }
             } header: {
@@ -71,7 +84,7 @@ struct ClientsView: View {
         .task {
             while !Task.isCancelled {
                 await model.loadClients()
-                do { try await Task.sleep(for: .seconds(8)) } catch { break }
+                do { try await Task.sleep(for: .seconds(15)) } catch { break }
             }
         }
         .overlay(alignment: .bottom) { RouterToast(text: model.toast) }

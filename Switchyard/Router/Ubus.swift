@@ -44,7 +44,7 @@ final class UbusClient {
         do {
             (data, resp) = try await URLSession.shared.data(for: req)
         } catch let e as URLError where e.code == .timedOut {
-            throw RouterError.message("The router at \(host) is answering too slowly. If it stays like this, reboot it.")
+            throw RouterError.message("The router RPC at \(host) timed out. Check local connectivity or try refreshing; this does not by itself mean a router reboot is needed.")
         } catch {
             throw RouterError.message("Can't reach the router at \(host). Are you on its Wi-Fi? (\(error.localizedDescription))")
         }

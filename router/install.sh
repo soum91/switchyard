@@ -45,8 +45,14 @@ BACKUP="$(mktemp -d /tmp/switchyard-backup.XXXXXX)" || die "cannot create backup
 mv /tmp/switchyard.uc "$PLUGIN" || die "cannot install plugin"
 mv /tmp/switchyard.json "$ACL" || die "cannot install permissions"
 
-# Install the optional discovery helper without pulling large dependencies.
+# Install the lightweight background count worker and optional discovery helper.
 mkdir -p /usr/libexec
+if wget -qO /tmp/switchyard-client-count.uc "$BASE/client-count.uc"; then
+	mv /tmp/switchyard-client-count.uc /usr/libexec/switchyard-client-count.uc
+	rm -f /tmp/switchyard-count-attempt /tmp/switchyard-client-count.json
+else
+	say "client count helper unavailable; dashboard count may be unknown"
+fi
 if wget -qO /tmp/switchyard-ssdp.py "$BASE/ssdp.py"; then
 	mv /tmp/switchyard-ssdp.py /usr/libexec/switchyard-ssdp.py
 fi

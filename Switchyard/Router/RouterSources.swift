@@ -101,7 +101,7 @@ struct SourcesView: View {
             poll = Task {
                 while !Task.isCancelled {
                     await load()
-                    try? await Task.sleep(for: .seconds(4))
+                    try? await Task.sleep(for: .seconds(8))
                 }
             }
         }
