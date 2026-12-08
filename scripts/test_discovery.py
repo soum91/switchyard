@@ -15,6 +15,13 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn("cachedClientCount()", status)
         self.assertIn("clientMetadata(map, order, discover)", plugin)
 
+    def test_ucode_status_helper_declaration_order(self):
+        plugin = (ROOT / "router/switchyard").read_text()
+        start = plugin.index("function cachedClientCount(")
+        for helper in ("readTrim", "readJSON", "num", "bg"):
+            self.assertLess(plugin.index("function " + helper + "("), start)
+        self.assertLess(start, plugin.index("function status()"))
+
     def test_response(self):
         self.assertEqual(ssdp.headers(b"HTTP/1.1 200 OK\r\nST: urn:schemas-upnp-org:device:MediaRenderer:1\r\nSERVER: Example\r\n")["server"], "Example")
 

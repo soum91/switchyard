@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — RPC v17 installation repair
+
+- Move readTrim before cachedClientCount to satisfy ucode's declaration order. The v16 installer correctly rolled back on the owner's ASUS when the status call encountered an undeclared helper. Add a declaration-order regression check. No network configuration changes; on-device verification pending.
+
 ## Unreleased — router RPC responsiveness
 
 - RPC v16 removes full client discovery from dashboard status polling. Associated-client counts are collected by a throttled background worker, and Junction state is read directly from its atomic status file. Unknown/stale counts are not treated as zero.
