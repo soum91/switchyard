@@ -1,5 +1,14 @@
 # Changelog
 
+## [build-40] - 2026-12-08
+
+## Verified changes since build-38
+
+- Restore dual-band scans with alternate interfaces and kernel BSS cache fallback ([`4ce925b5`](https://github.com/soum91/switchyard/commit/4ce925b531389372f462744cf278c9c8d0896e3b); `Switchyard/Router/RouterModels.swift`, `Switchyard/Router/RouterSources.swift`, `router/switchyard`, and 1 more)
+- Fix ucode declaration order causing RPC v16 status rollback ([`527b034c`](https://github.com/soum91/switchyard/commit/527b034c7b939d6d505b9477b6fce49c8ec54083); `router/switchyard`, `scripts/test_discovery.py`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-38...build-40)
+
 ## Unreleased — dual-band source scan recovery
 
 - RPC v18 uses a shell watchdog if OpenWrt lacks timeout, tries the selected radio's alternate AP/STA interface after an empty live scan, and falls back to recent kernel BSS cache entries. Filter the router's own APs and show cached results explicitly in iOS. No channel, regulatory, station or routing settings are modified by scanning.
