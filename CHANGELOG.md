@@ -1,5 +1,14 @@
 # Changelog
 
+## [build-39] - 2026-12-08
+
+## Verified changes since build-37
+
+- Fix ucode declaration order causing RPC v16 status rollback ([`527b034c`](https://github.com/soum91/switchyard/commit/527b034c7b939d6d505b9477b6fce49c8ec54083); `router/switchyard`, `scripts/test_discovery.py`)
+- Decouple device discovery from router status polling and bound wireless reads ([`b35cee2a`](https://github.com/soum91/switchyard/commit/b35cee2a02bfdf9d5e65e2f9ae9d389752510ac8); `Switchyard/Router/RouterModel.swift`, `Switchyard/Router/RouterPages.swift`, `Switchyard/Router/RouterSources.swift`, and 5 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-37...build-39)
+
 ## Unreleased — RPC v17 installation repair
 
 - Move readTrim before cachedClientCount to satisfy ucode's declaration order. The v16 installer correctly rolled back on the owner's ASUS when the status call encountered an undeclared helper. Add a declaration-order regression check. No network configuration changes; on-device verification pending.
