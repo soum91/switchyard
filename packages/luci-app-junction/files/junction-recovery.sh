@@ -32,11 +32,11 @@ jr_timeout() {
 	wait "$timer" 2>/dev/null || :
 	return "$rc"
 }
-jr_radios() { uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'; }
+jr_radios() { uci -X -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'; }
 jr_sections() {
 	local s
 	printf '%s\n' "$1"
-	for s in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+	for s in $(uci -X -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
 		[ "$(uci -q get "wireless.$s.device")" != "$1" ] || printf '%s\n' "$s"
 	done
 }
@@ -122,20 +122,28 @@ jr_begin() {
 	printf '%s\n' "$now" > "$JR_RUN/$r.down"
 	jr_log "$r: protected wireless operation started"
 }
-# Remove a disabled managed profile under the recovery command lock. This is
-# configuration maintenance: no live radio changes and no AP-health prerequisite.
-jr_forget() {
-	local iface=$1 r package
-	jr_valid "$iface" || return 1
-	r=$(uci -q get "wireless.jc_$iface.device")
-	jr_valid "$r" || return 1
-	[ "$(uci -q get "wireless.jc_$iface.mode")" = sta ] || return 1
-	[ "$(uci -q get "wireless.jc_$iface.disabled")" = 1 ] || return 1
-	[ ! -f "$JR_DIR/$r/pending" ] || { echo '{"error":"A protected source change is pending. Refresh before removing this profile."}'; return 1; }
-	for package in wireless network firewall junction; do
-		[ -z "$(uci changes "$package")" ] || { echo '{"error":"Unsaved router configuration changes must be applied or reverted first."}'; return 1; }
-	done
-	JUNCTION_INACTIVE_EDIT=1 /usr/sbin/junction remove "$iface"
+# A profile-only edit can proceed while the watchdog observes an earlier change.
+# Rebase just that station in the rollback image. Keep the AP and other stations
+# from the original image, even if the radio is currently down.
+jr_sync_profile() {
+	local r=$1 section=$2 track=$3 snapshot="$JR_DIR/$1/config" tmp="$JR_DIR/$1/config.edit"
+	if [ -s "$snapshot" ]; then
+		awk -v id="'$section'" '/^config / {skip=($3==id)} !skip' "$snapshot" > "$tmp" || return 1
+		if [ "$(uci -q get "wireless.$section.device")" = "$r" ]; then
+			uci -n export wireless > "$JR_RUN/profile.export" || return 1
+			awk -v id="'$section'" '/^config / {keep=($3==id)} keep' "$JR_RUN/profile.export" >> "$tmp" || return 1
+			rm -f "$JR_RUN/profile.export"
+		fi
+		mv "$tmp" "$snapshot" || return 1
+		sha256sum "$snapshot" | cut -d' ' -f1 > "$JR_DIR/$r/hash"
+	fi
+	if [ "$track" = 1 ]; then
+		jr_hash "$r" > "$JR_DIR/$r/expected.new" && mv "$JR_DIR/$r/expected.new" "$JR_DIR/$r/expected"
+	fi
+}
+jr_tracks_current() {
+	[ -f "$JR_DIR/$1/pending" ] && [ -f "$JR_DIR/$1/sealed" ] &&
+		[ "$(jr_hash "$1")" = "$(cat "$JR_DIR/$1/expected")" ]
 }
 jr_seal() {
 	jr_valid "$1" || return 1
@@ -157,17 +165,17 @@ jr_restore() {
 	[ -z "$(uci changes wireless)" ] || return 1
 	before=$(jr_hash "$r")
 	rm -rf "$stage"; mkdir -m 700 "$stage" || return 1
-	for s in $(jr_sections "$r"); do uci -P "$stage" -q delete "wireless.$s"; done
-	if ! uci -P "$stage" -m import wireless < "$JR_DIR/$r/config"; then rm -rf "$stage"; return 1; fi
+	for s in $(jr_sections "$r"); do uci -t "$stage" -q delete "wireless.$s"; done
+	if ! uci -t "$stage" -m import wireless < "$JR_DIR/$r/config"; then rm -rf "$stage"; return 1; fi
 	if [ "$before" != "$(jr_hash "$r")" ] || [ -n "$(uci changes wireless)" ]; then rm -rf "$stage"; return 1; fi
-	uci -P "$stage" commit wireless || { rm -rf "$stage"; return 1; }
+	uci -t "$stage" commit wireless || { rm -rf "$stage"; return 1; }
 	rm -rf "$stage"
 	jr_pause
 	rm -f "$JR_DIR/$r/pending" "$JR_DIR/$r/sealed" "$JR_RUN/$r.down" "$JR_RUN/$r.good"
 	printf 'restored\n' > "$JR_RUN/$r.action"
 	printf '%s\n' "$(jr_now)" > "$JR_RUN/$r.attempt"
 	jr_hash "$r" > "$JR_RUN/$r.observed"
-	jr_timeout 15 wifi reload "$r" >/dev/null 2>&1
+	jr_timeout 15 wifi reconf "$r" >/dev/null 2>&1
 	jr_log "$r: restored wireless snapshot; Junction and rotation stopped"
 }
 jr_rescue() {
@@ -185,22 +193,22 @@ jr_rescue() {
 	[ "$has_ap" = 1 ] || return 1
 	before=$(jr_hash "$r")
 	rm -rf "$stage"; mkdir -m 700 "$stage" || return 1
-	uci -P "$stage" set "wireless.$r.disabled=0"
+	uci -t "$stage" set "wireless.$r.disabled=0"
 	for s in $(jr_sections "$r"); do
 		case "$(uci -q get "wireless.$s.mode")" in
 			ap) : ;;
-			sta) uci -P "$stage" set "wireless.$s.disabled=1" ;;
+			sta) uci -t "$stage" set "wireless.$s.disabled=1" ;;
 		esac
 	done
 	if [ "$before" != "$(jr_hash "$r")" ] || [ -n "$(uci changes wireless)" ]; then rm -rf "$stage"; return 1; fi
-	uci -P "$stage" commit wireless || { rm -rf "$stage"; return 1; }
+	uci -t "$stage" commit wireless || { rm -rf "$stage"; return 1; }
 	rm -rf "$stage"
 	jr_pause
 	rm -f "$JR_DIR/$r/pending" "$JR_DIR/$r/sealed" "$JR_RUN/$r.down"
 	printf 'ap-only\n' > "$JR_RUN/$r.action"
 	printf '%s\n' "$(jr_now)" > "$JR_RUN/$r.attempt"
 	jr_hash "$r" > "$JR_RUN/$r.observed"
-	jr_timeout 15 wifi reload "$r" >/dev/null 2>&1
+	jr_timeout 15 wifi reconf "$r" >/dev/null 2>&1
 	jr_log "$r: AP-only rescue; upstream clients paused on this radio"
 }
 jr_tick_radio() {
@@ -295,29 +303,24 @@ jr_status() {
 	done
 	printf ']}\n'
 }
-# mkdir lock serializes snapshot/restore against writers. The pending marker
-# survives process death and reboot; timeouts use uptime, never wall-clock/NTP.
-jr_command() {
-	local owner
-	jr_init
-	if ! mkdir "$JR_RUN/lock" 2>/dev/null; then
-		owner=$(cat "$JR_RUN/lock/pid" 2>/dev/null || true)
-		case "$owner" in ''|*[!0-9]*) return 1 ;; esac
-		kill -0 "$owner" 2>/dev/null && return 1
-		rm -rf "$JR_RUN/lock"
-		mkdir "$JR_RUN/lock" 2>/dev/null || return 1
-	fi
-	printf '%s\n' "$$" > "$JR_RUN/lock/pid"
-	trap 'rm -rf "$JR_RUN/lock"' EXIT
-	case "$1" in
-		begin) jr_begin "$2" ;;
-		seal) jr_seal "$2" ;;
-		forget) jr_forget "$2" ;;
-		restore) jr_restore "$2" ;;
-		rescue) jr_rescue "$2" ;;
-		tick) jr_tick ;;
-		*) return 1 ;;
-	esac
+# One kernel lock covers the entire writer, including begin, commit and seal.
+# A killed process releases its descriptor. A normal tick can no longer make a
+# concurrent user command fail just because the two arrived at the same time.
+jr_locked() {
+	jr_init || return 1
+	jr_with_fd "$@" 9>"$JR_RUN/config.lock"
+}
+jr_with_fd() {
+	local n=0 rc=0
+	while ! flock -n 9; do
+		[ "$1" != jr_tick ] || return 0
+		n=$((n+1))
+		[ "$n" -le 8 ] || { echo '{"error":"Another router configuration write is still running. Retry shortly."}'; return 1; }
+		sleep 1
+	done
+	"$@" || rc=$?
+	flock -u 9
+	return "$rc"
 }
 jr_boot() {
 	local r
@@ -334,8 +337,10 @@ jr_boot() {
 [ -z "$JUNCTION_RECOVERY_LIB" ] || { . "$JUNCTION_RECOVERY_LIB"; return 0 2>/dev/null || exit 0; }
 case "$1" in
 	run)
-		jr_boot
+		jr_locked jr_boot
 		while :; do "$0" tick; sleep 5; done ;;
 	status) jr_status ;;
-	*) jr_command "$@" ;;
+	begin|seal|restore|rescue) jr_locked "jr_$1" "$2" ;;
+	tick) jr_locked jr_tick ;;
+	*) exit 1 ;;
 esac

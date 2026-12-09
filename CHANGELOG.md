@@ -1,5 +1,11 @@
 # Changelog
 
+## Junction 1.1.3 — persistent source edits
+
+- Fixed private UCI commits for source changes and recovery. The old staging option silently skipped commits on OpenWrt.
+- Allow deleting an active or standby source during recovery observation, preserve unrelated stations, and keep a cleared source list empty across installation. Saving a standby profile also works during observation.
+- Exercise the shipped shell entry points against the native OpenWrt 25.12.5 UCI CLI, including simultaneous deletes and rollback. Physical router verification is pending.
+
 ## [junction-build-20] - 2026-12-09
 
 ## Verified changes since junction-build-15

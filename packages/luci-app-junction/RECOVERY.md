@@ -35,19 +35,25 @@ procd respawn policy. Stopping/crashing Junction does not stop recovery.
 
 ## Installation while package builds are unavailable
 
-The installer only selects recovery-capable 1.1.2 APKs. Older 1.0/1.1/1.1.1 releases are
+The installer only selects recovery-capable 1.1.3 APKs. Older releases are
 excluded. Set `JUNCTION_SOURCE_ONLY=1` when running the installer to stage and
 install the current source files directly, without querying or installing APKs.
-Source installs display `1.1.2-source`; package installs display their APK version.
+Source installs display `1.1.3-source`; package installs display their APK version.
 Update the Switchyard router plugin first so source toggles use RPC v20.
 
-## Inactive profile removal
+## Source removal
 
-Disabled managed sources can be removed even while their AP is unavailable.
-The recovery command lock serializes the removal against snapshots and restores.
-A pending protected change or unsaved configuration blocks removal. Inactive
-removal deletes the saved profile and restarts only Junction, without Wi-Fi or
-network/firewall reloads. Active removals continue to require protected recovery.
+Junction serializes configuration writes and watchdog operations with a kernel
+file lock. Removing a source or saving a standby profile works during recovery
+observation and with an unavailable AP. Rollback snapshots incorporate the
+individual edited station. External unsaved UCI changes must be resolved first.
+
+The managed station's wireless configuration determines whether removing it
+requires a netifd reload. A source can be excluded from routing while its
+station remains connected. Removing that source disconnects the upstream and
+can briefly interrupt Wi-Fi on its radio. Removing an imported source only
+removes Junction membership. Deleting the last source keeps the list empty on
+subsequent installs.
 
 ## Phone controls
 
@@ -84,8 +90,7 @@ is not evidence that a radio backup is ready.
 The host simulation runs the actual shell state machine against simulated UCI,
 ubus, iw, and Wi-Fi commands. It covers recovery timing, disabled radios, killed
 writers, healthy confirmation, manual intent, unknown RPC data, DFS, preserved
-credentials/list options, retry limits, and isolation of the other radio. Static
-checks verify all Junction wireless mutation entrypoints arm the guard.
+credentials/list options, retry limits, and isolation of the other radio. The profile tests additionally use the OpenWrt 25.12.5 UCI CLI to verify committed files after edits and rollback.
 
 Physical ASUS RT-AX57M and phone UI testing are still required. A successful build
 or simulation is not evidence of physical radio recovery. A kernel/hardware hang

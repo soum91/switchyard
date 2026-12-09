@@ -61,6 +61,21 @@ jobs:
           python3 packages/luci-app-junction/tests/test_installer.py
           python3 scripts/check_version_ui.py
 
+      - name: Check out the UCI CLI shipped by OpenWrt 25.12.5
+        if: steps.changed.outputs.go == '1' && matrix.short == 'junction'
+        uses: actions/checkout@v4
+        with:
+          repository: openwrt/uci
+          ref: 66127cd76c5d0bd46d5a90302cc6110f53a4e2f8
+          path: .uci-test-src
+          persist-credentials: false
+
+      - name: Test persisted source edits with native UCI
+        if: steps.changed.outputs.go == '1' && matrix.short == 'junction'
+        run: |
+          (cd .uci-test-src && touch uci_config.h && cc -Os -I. cli.c libuci.c file.c util.c delta.c parse.c -o "$RUNNER_TEMP/junction-uci")
+          UCI_BIN="$RUNNER_TEMP/junction-uci" sh packages/luci-app-junction/tests/test_profiles.sh
+
       - name: Get the OpenWrt SDK
         if: steps.changed.outputs.go == '1'
         run: |

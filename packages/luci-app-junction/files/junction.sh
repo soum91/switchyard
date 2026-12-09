@@ -16,6 +16,9 @@
 # the floor; it comes back after it has been good for a few rounds in a row.
 
 . /lib/functions.sh
+JUNCTION_RECOVERY_LIB=/dev/null
+. /usr/sbin/junction-recovery
+unset JUNCTION_RECOVERY_LIB
 
 RUNDIR=/var/run/junction
 STATUS=/tmp/junction.json
@@ -36,27 +39,30 @@ log() {
 # Wireless writes use a private UCI staging directory. A killed writer cannot
 # leave global /tmp/.uci deltas that block the independent rollback service.
 uci() {
-	if [ -n "${JUNCTION_UCI_DIR:-}" ]; then command uci -P "$JUNCTION_UCI_DIR" "$@"
+	if [ -n "${JUNCTION_UCI_DIR:-}" ]; then command uci -t "$JUNCTION_UCI_DIR" "$@"
 	else command uci "$@"; fi
+}
+edit_begin() {
+	local package
+	for package in "$@"; do
+		[ -z "$(command uci changes "$package")" ] || {
+			echo '{"error":"Apply or revert the unsaved router changes first."}'; return 1;
+		}
+	done
+	umask 077
+	JUNCTION_UCI_DIR="$JR_RUN/edit"
+	rm -rf "$JUNCTION_UCI_DIR" && mkdir -m 700 "$JUNCTION_UCI_DIR"
 }
 guard_begin() {
 	local r=$1 rc=0
-	[ -x /usr/sbin/junction-recovery ] || return 1
-	/usr/sbin/junction-recovery begin "$r" || rc=$?
+	jr_begin "$r" || rc=$?
 	[ "$rc" = 0 ] || [ "$rc" = 3 ] || return 1
 	GUARD_RADIO=$r; GUARD_ARMED=$([ "$rc" = 0 ] && echo 1 || echo 0)
-	JUNCTION_UCI_DIR="/var/run/junction-uci/$r"
-	umask 077
-	rm -rf "$JUNCTION_UCI_DIR"
-	mkdir -p "$JUNCTION_UCI_DIR" || { unset JUNCTION_UCI_DIR; return 1; }
 }
 guard_seal() {
-	local r=$GUARD_RADIO dir=$JUNCTION_UCI_DIR rc=0
-	unset JUNCTION_UCI_DIR
-	[ "$GUARD_ARMED" != 1 ] || /usr/sbin/junction-recovery seal "$r" || rc=$?
-	rm -rf "$dir"
-	GUARD_RADIO=; GUARD_ARMED=0
-	return "$rc"
+	local r=$GUARD_RADIO armed=$GUARD_ARMED
+	guard_abort
+	[ "$armed" != 1 ] || jr_seal "$r"
 }
 guard_abort() {
 	local dir=${JUNCTION_UCI_DIR:-}
@@ -544,7 +550,7 @@ rotation_activate() {
 	if [ "$old" != 0 ]; then
 		[ "$(uci -q get "junction.$os.rotate")" = 1 ] && [ "$(uci -q get "junction.$os.anchor")" != 1 ] || return 1
 	fi
-	guard_begin "$radio" || return 1
+	edit_begin wireless junction && guard_begin "$radio" || { guard_abort; return 1; }
 	if [ "$old" != 0 ]; then
 		uci set "wireless.jc_$of.disabled=1" && uci set "junction.$os.enabled=0" || { guard_abort; return 1; }
 	fi
@@ -557,11 +563,9 @@ rotation_activate() {
 	eval "EN_$new=1; ST_$new='?'; H_$new=; O_$new=0; F_$new=0; L_$new=0; BAD_$new=0; RETRY_$new=$((now + ROTATE_RETRY))"
 	log "rotation on $radio: ${of:-idle} -> $nf"
 	# Saved interfaces already have a persistent network and WAN zone.
-	# Reload network/firewall to ensure those profiles are loaded; only
-	# explicitly reload the selected wireless radio.
+	# netifd applies changed interfaces in one reload.
 	ubus call network reload >/dev/null 2>&1
 	/etc/init.d/firewall reload >/dev/null 2>&1
-	wifi reload "$radio" >/dev/null 2>&1
 	return 0
 }
 
@@ -621,7 +625,7 @@ rotate_sources() {
 					log "rotation on $radio verified: $trialbase -> $sample Mbps"
 					eval "TRIALOLD_$radio=0; SPEEDLOW_$old=0; SPEEDAT_$old=$now"
 				elif [ -n "$sample" ] || [ $((now-trialat)) -ge 120 ]; then
-					if rotation_activate "$radio" "$old" "$trialold" "$now"; then
+					if jr_locked rotation_activate "$radio" "$old" "$trialold" "$now"; then
 						log "rotation on $radio reverted: replacement slower or unverified"
 						eval "TRIALOLD_$radio=0; LAST_$radio=$now; SPEEDLOW_$trialold=0; SPEEDAT_$trialold=$now"
 					fi
@@ -688,7 +692,7 @@ rotate_sources() {
 		if [ "$chosen" = "$best" ]; then votes=$((votes + 1)); else votes=1; fi
 		eval "CAND_$radio=$best; VOTES_$radio=$votes"
 		[ "$healthy" != 1 ] || [ "$policy" = speed ] || [ "$votes" -ge 2 ] || continue
-		if rotation_activate "$radio" "$old" "$best" "$now"; then
+		if jr_locked rotation_activate "$radio" "$old" "$best" "$now"; then
 			if [ "$policy" = speed ] && [ "$old" != 0 ] && [ -n "$sample" ]; then
 				eval "TRIALOLD_$radio=$old; TRIALBASE_$radio=\$sample; TRIALAT_$radio=$now"
 			fi
@@ -802,90 +806,126 @@ add() {
 	[ -n "$enc" ] || { [ -n "$key" ] && enc=psk2 || enc=none; }
 	[ -n "$name" ] || name=$ssid
 
-	guard_begin "$radio" || { echo '{"error":"Wi-Fi recovery is not ready, an operation is pending, or this AP is down. No source changed."}'; return 1; }
+	local saved=0 track=0
+	case "$kind" in saved|auto) saved=1 ;; esac
+	edit_begin wireless network firewall junction || return 1
+	if [ "$saved" = 1 ]; then
+		jr_tracks_current "$radio" && track=1
+	else
+		guard_begin "$radio" || { guard_abort; echo '{"error":"Wi-Fi recovery is not ready to switch this radio."}'; return 1; }
+	fi
 	# one uci call per value, quoted: names like "WE GUCCI" have spaces
-	uci set "network.$iface=interface"
-	uci set "network.$iface.proto=dhcp"
-	uci set "network.$iface.metric=$((10 * n))"
-	uci set "wireless.jc_$iface=wifi-iface"
-	uci set "wireless.jc_$iface.device=$radio"
-	uci set "wireless.jc_$iface.mode=sta"
-	uci set "wireless.jc_$iface.network=$iface"
-	uci set "wireless.jc_$iface.ssid=$ssid"
-	uci set "wireless.jc_$iface.encryption=$enc"
-	[ -n "$key" ] && uci set "wireless.jc_$iface.key=$key"
+	uci set "network.$iface=interface" || return 1
+	uci set "network.$iface.proto=dhcp" || return 1
+	uci set "network.$iface.metric=$((10 * n))" || return 1
+	uci set "wireless.jc_$iface=wifi-iface" || return 1
+	uci set "wireless.jc_$iface.device=$radio" || return 1
+	uci set "wireless.jc_$iface.mode=sta" || return 1
+	uci set "wireless.jc_$iface.network=$iface" || return 1
+	uci set "wireless.jc_$iface.ssid=$ssid" || return 1
+	uci set "wireless.jc_$iface.encryption=$enc" || return 1
+	if [ -n "$key" ]; then uci set "wireless.jc_$iface.key=$key" || return 1; fi
 	zone=$(wan_zone)
-	[ -n "$zone" ] && uci add_list "firewall.$zone.network=$iface"
-	sec=$(uci add junction uplink)
-	uci set "junction.$sec.iface=$iface"
-	uci set "junction.$sec.name=$name"
-	uci set "junction.$sec.managed=1"
+	if [ -n "$zone" ]; then uci add_list "firewall.$zone.network=$iface" || return 1; fi
+	sec=$(uci add junction uplink) || return 1
+	uci set "junction.$sec.iface=$iface" || return 1
+	uci set "junction.$sec.name=$name" || return 1
+	uci set "junction.$sec.managed=1" || return 1
 	if [ "$kind" = auto ]; then
-		uci set "junction.$sec.rotate=1"
+		uci set "junction.$sec.rotate=1" || return 1
 	fi
 	if [ "$kind" = saved ] || [ "$kind" = auto ]; then
-		uci set "junction.$sec.enabled=0"
-		uci set "wireless.jc_$iface.disabled=1"
-	fi
-	if [ "$kind" = parallel ]; then
-		uci set "wireless.jc_$iface.bssid=$bssid"
-		uci set "junction.$sec.channel=$channel"
+		uci set "junction.$sec.enabled=0" || return 1
+		uci set "wireless.jc_$iface.disabled=1" || return 1
 	fi
 	if [ -n "$old" ]; then
-		uci set "wireless.$old.disabled=1"
+		uci set "wireless.$old.disabled=1" || return 1
 		for s in $(uci -q show junction | sed -n 's/^junction\.\([^.=]*\)=uplink$/\1/p'); do
 			other=$(uci -q get "junction.$s.iface")
 			[ -n "$other" ] || continue
-			case " $oldnet " in *" $other "*) uci set "junction.$s.enabled=0" ;; esac
+			case " $oldnet " in *" $other "*) uci set "junction.$s.enabled=0" || return 1 ;; esac
 		done
 	fi
 	uci commit network && uci commit wireless && uci commit firewall && uci commit junction || { guard_abort; return 1; }
-	guard_seal || return 1
+	if [ "$saved" = 1 ]; then
+		guard_abort
+		jr_sync_profile "$radio" "jc_$iface" "$track" || return 1
+	else
+		guard_seal || return 1
+	fi
 	log "added $name on $radio ($iface)"
 	if [ "$kind" = saved ] || [ "$kind" = auto ]; then
-		( sleep 1; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+		( sleep 1; /etc/init.d/junction restart ) 9>&- >/dev/null 2>&1 </dev/null &
 	else
-		( sleep 1; /etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload "$radio"; sleep 2; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+		( sleep 1; ubus call network reload; /etc/init.d/firewall reload; sleep 2; /etc/init.d/junction restart ) 9>&- >/dev/null 2>&1 </dev/null &
 	fi
 	printf '{"ok":true,"iface":"%s"}\n' "$iface"
 }
 
 remove() {
-	local iface=$1 s managed zone radio found= inactive=0
+	local iface=$1 s managed=0 radio= active=0 zone net nets shared=0 track=0 sections=
 	case "$iface" in ''|*[!A-Za-z0-9_]*) echo '{"error":"Pick a source."}'; return 1 ;; esac
-	radio=$(uci -q get "wireless.jc_$iface.device")
-	if [ -n "$radio" ] && [ "$(uci -q get "wireless.jc_$iface.disabled")" = 1 ]; then
-		if [ "${JUNCTION_INACTIVE_EDIT:-0}" != 1 ]; then
-			/usr/sbin/junction-recovery forget "$iface"
-			return $?
-		fi
-		inactive=1
-		JUNCTION_UCI_DIR="/var/run/junction-uci/forget-$iface"
-		umask 077
-		rm -rf "$JUNCTION_UCI_DIR"
-		mkdir -p "$JUNCTION_UCI_DIR" || return 1
-	else
-		[ -z "$radio" ] || guard_begin "$radio" || { echo '{"error":"Wi-Fi recovery is not ready. No source removed."}'; return 1; }
-	fi
-	for s in $(uci -q show junction | sed -n 's/^junction\.\([^.=]*\)=uplink$/\1/p'); do
+	# UCI's @uplink[N] indices shift during deletion. Resolve the actual IDs.
+	for s in $(uci -X -q show junction | sed -n 's/^junction\.\([^.=]*\)=uplink$/\1/p'); do
 		[ "$(uci -q get "junction.$s.iface")" = "$iface" ] || continue
-		found=1
-		managed=$(uci -q get "junction.$s.managed")
-		uci delete "junction.$s"
+		sections="$sections $s"
+		[ "$(uci -q get "junction.$s.managed")" != 1 ] || managed=1
 	done
-	[ -n "$found" ] || { guard_abort; echo '{"error":"That source isn'"'"'t in Junction."}'; return 1; }
+	[ -n "$sections" ] || { echo '{"error":"This source is already absent."}'; return 1; }
 	if [ "$managed" = 1 ]; then
-		uci -q delete "wireless.jc_$iface"
-		uci -q delete "network.$iface"
-		zone=$(wan_zone)
-		[ -n "$zone" ] && uci -q del_list "firewall.$zone.network=$iface"
-		uci commit wireless && uci commit network && uci commit firewall || { guard_abort; return 1; }
+		case "$iface" in wwan[0-9]*) ;; *) echo '{"error":"Managed interface name is invalid."}'; return 1 ;; esac
+		case "${iface#wwan}" in *[!0-9]*) echo '{"error":"Managed interface name is invalid."}'; return 1 ;; esac
+		if uci -q get "wireless.jc_$iface" >/dev/null; then
+			[ "$(uci -q get "wireless.jc_$iface.mode")" = sta ] &&
+				[ "$(uci -q get "wireless.jc_$iface.network")" = "$iface" ] || {
+				echo '{"error":"The wireless section belongs to another connection."}'; return 1;
+			}
+			radio=$(uci -q get "wireless.jc_$iface.device")
+			jr_valid "$radio" || return 1
+			[ "$(uci -q get "wireless.jc_$iface.disabled")" = 1 ] || active=1
+			jr_tracks_current "$radio" && track=1
+		elif ubus call "network.interface.$iface" status 2>/dev/null | jsonfilter -e '@.up' | grep -qx true; then
+			# Retry after an interrupted commit with the old station still loaded.
+			active=1
+		fi
+		edit_begin wireless network firewall junction || return 1
+		for s in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+			[ "$s" != "jc_$iface" ] || continue
+			case " $(uci -q get "wireless.$s.network") " in *" $iface "*) shared=1 ;; esac
+		done
+		if [ "$shared" = 0 ]; then
+			for zone in $(uci -q show firewall | sed -n 's/^firewall\.\([^.=]*\)=zone$/\1/p'); do
+				nets=$(uci -q get "firewall.$zone.network")
+				case " $nets " in *" $iface "*) ;; *) continue ;; esac
+				uci delete "firewall.$zone.network" || return 1
+				for net in $nets; do
+					[ "$net" = "$iface" ] || uci add_list "firewall.$zone.network=$net" || return 1
+				done
+			done
+			if uci -q get "network.$iface" >/dev/null; then uci delete "network.$iface" || return 1; fi
+		fi
+		if [ -n "$radio" ]; then uci delete "wireless.jc_$iface" || return 1; fi
+	else
+		edit_begin junction || return 1
 	fi
-	uci commit junction || { guard_abort; return 1; }
-	if [ "$inactive" = 1 ]; then guard_abort
-	else [ -z "$radio" ] || guard_seal || return 1; fi
+	for s in $sections; do uci delete "junction.$s" || return 1; done
+	uci set junction.main.sources_initialized=1 || return 1
+	if [ "$managed" = 1 ]; then
+		uci commit firewall && uci commit network && uci commit wireless || return 1
+		if [ -n "$radio" ]; then jr_sync_profile "$radio" "jc_$iface" "$track" || return 1; fi
+	fi
+	uci commit junction || return 1
+	guard_abort
+	for s in $(uci -q show junction | sed -n 's/^junction\.\([^.=]*\)=uplink$/\1/p'); do
+		[ "$(uci -q get "junction.$s.iface")" != "$iface" ] || {
+			echo '{"error":"The router still lists this source after committing the removal."}'; return 1;
+		}
+	done
 	log "removed $iface"
-	( sleep 1; [ "$managed" = 1 ] && [ "$inactive" != 1 ] && { /etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload "$radio"; }; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+	( sleep 1
+	  if [ "$active" = 1 ]; then ubus call network reload; /etc/init.d/firewall reload; fi
+	  /etc/init.d/junction restart
+	) 9>&- >/dev/null 2>&1 </dev/null &
 	echo '{"ok":true}'
 }
 
@@ -907,16 +947,40 @@ toggle() {
 				}
 			done
 		fi
-		guard_begin "$radio" || { echo '{"error":"Wi-Fi recovery is not ready or an operation is pending. No source changed."}'; return 1; }
-		uci set "wireless.jc_$iface.disabled=$((1-enabled))" && uci commit wireless || { guard_abort; return 1; }
-		uci set "junction.$sec.enabled=$enabled" && uci commit junction || { guard_abort; return 1; }
-		guard_seal || return 1
-		( sleep 1; wifi reload "$radio"; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+		local disabled=$((1-enabled)) live_disabled track=0
+		live_disabled=$(uci -q get "wireless.jc_$iface.disabled")
+		if [ "${live_disabled:-0}" = "$disabled" ]; then
+			edit_begin junction && uci set "junction.$sec.enabled=$enabled" && uci commit junction || return 1
+			guard_abort
+		else
+			edit_begin wireless junction || return 1
+			if [ "$enabled" = 1 ]; then
+				guard_begin "$radio" || { guard_abort; echo '{"error":"Wi-Fi recovery is not ready to activate this source."}'; return 1; }
+			else
+				jr_tracks_current "$radio" && track=1
+			fi
+			uci set "wireless.jc_$iface.disabled=$disabled" && uci set "junction.$sec.enabled=$enabled" &&
+				uci commit wireless && uci commit junction || { guard_abort; return 1; }
+			if [ "$enabled" = 1 ]; then guard_seal || return 1
+			else guard_abort; jr_sync_profile "$radio" "jc_$iface" "$track" || return 1; fi
+			( sleep 1; ubus call network reload ) 9>&- >/dev/null 2>&1 </dev/null &
+		fi
 	else
-		uci set "junction.$sec.enabled=$enabled" && uci commit junction || return 1
-		( sleep 1; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+		edit_begin junction && uci set "junction.$sec.enabled=$enabled" && uci commit junction || return 1
+		guard_abort
 	fi
+	( sleep 1; /etc/init.d/junction restart ) 9>&- >/dev/null 2>&1 </dev/null &
 	echo '{"ok":true}'
+}
+
+# Preserve a useful JSON reply when an individual UCI write or commit fails.
+source_edit() {
+	local reply rc=0
+	reply=$("$@") || rc=$?
+	rm -rf "$JR_RUN/edit"
+	if [ -n "$reply" ]; then printf '%s\n' "$reply"
+	else echo '{"error":"Could not finish saving the source configuration. Check the router log and writable storage."}'; rc=1; fi
+	return "$rc"
 }
 
 [ -n "$JUNCTION_LIB" ] && . "$JUNCTION_LIB"   # test hooks only
@@ -924,10 +988,10 @@ toggle() {
 case "$1" in
 	run) run ;;
 	status) cat "$STATUS" 2>/dev/null || echo '{"enabled":0,"uplinks":[]}' ;;
-	add) shift; add "$@" ;;
+	add) shift; jr_locked source_edit add "$@" ;;
 	check-concurrent) concurrent_ok "$2" "$3" "$4" ;;
-	remove) remove "$2" ;;
-	toggle) toggle "$2" "$3" ;;
+	remove) jr_locked source_edit remove "$2" ;;
+	toggle) jr_locked source_edit toggle "$2" "$3" ;;
 	cleanup) cleanup ;;
 	check) [ -f "$PIDFILE" ] && kill -USR1 "$(cat "$PIDFILE")" 2>/dev/null ;;
 	*) echo "usage: junction run|status|add RADIO SSID [KEY] [NAME] [ENC]|remove IFACE|cleanup" >&2; exit 1 ;;
