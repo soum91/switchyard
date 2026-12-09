@@ -1,5 +1,21 @@
 # Changelog
 
+## [junction-build-20] - 2026-12-09
+
+## Verified changes since junction-build-15
+
+- Restore local router source controls and inactive profile removal ([`32b21c63`](https://github.com/soum91/switchyard/commit/32b21c63dbc20e2520fd6bc7ec0db8cdf904c66a); `Switchyard/Router/RouterSources.swift`, `Switchyard/Router/Ubus.swift`, `packages/luci-app-junction/Makefile`, and 7 more)
+- Fix recovery on stock OpenWrt without optional timeout utility ([`7e59cb89`](https://github.com/soum91/switchyard/commit/7e59cb8957c9df6d9e36a92936331876f2f00b55); `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/RECOVERY.md`, `packages/luci-app-junction/files/junction-recovery.sh`, and 4 more)
+- Bound SDK downloads and allow recovery source installation ([`4b0ac692`](https://github.com/soum91/switchyard/commit/4b0ac6920d6f547e64e8bf52712651892c962bc9); `.github/workflows/packages.yml`, `packages/luci-app-junction/RECOVERY.md`, `packages/luci-app-junction/install.sh`, and 1 more)
+- Add independent per-radio recovery and guard Junction wireless changes ([`efbbc651`](https://github.com/soum91/switchyard/commit/efbbc651591ca71c6b38a195a2ae30edfc624626); `.github/workflows/packages.yml`, `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/RECOVERY.md`, and 10 more)
+- Never disable or reload wireless from Junction health monitoring ([`a00001d6`](https://github.com/soum91/switchyard/commit/a00001d60d982d05f24289f56edabf44defea962); `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.sh`, `scripts/test_junction_rotation.sh`)
+- Restore dual-band scans with alternate interfaces and kernel BSS cache fallback ([`4ce925b5`](https://github.com/soum91/switchyard/commit/4ce925b531389372f462744cf278c9c8d0896e3b); `Switchyard/Router/RouterModels.swift`, `Switchyard/Router/RouterSources.swift`, `router/switchyard`, and 1 more)
+- Fix ucode declaration order causing RPC v16 status rollback ([`527b034c`](https://github.com/soum91/switchyard/commit/527b034c7b939d6d505b9477b6fce49c8ec54083); `router/switchyard`, `scripts/test_discovery.py`)
+- Decouple device discovery from router status polling and bound wireless reads ([`b35cee2a`](https://github.com/soum91/switchyard/commit/b35cee2a02bfdf9d5e65e2f9ae9d389752510ac8); `Switchyard/Router/RouterModel.swift`, `Switchyard/Router/RouterPages.swift`, `Switchyard/Router/RouterSources.swift`, and 5 more)
+- Fix FlareStore three-component versioning and enforce source publication ([`d9cafaad`](https://github.com/soum91/switchyard/commit/d9cafaad3e3331e709863add8fa2952d538e5f7c); `.github/scripts/update-source.py`, `.github/workflows/build.yml`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/junction-build-15...junction-build-20)
+
 ## [build-42] - 2026-12-09
 
 ## Verified changes since build-41
