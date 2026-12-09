@@ -2,7 +2,7 @@
 
 Junction health checks never disable a radio/source or reload Wi-Fi. Explicit source
 add/remove/toggle and opt-in rotation go through an independent recovery service.
-The Switchyard router plugin must be updated to RPC v19 to use guarded toggles.
+The Switchyard router plugin must be updated to RPC v20 to use guarded toggles.
 Parallel upstream activation is blocked; saved profiles remain available.
 
 ## Automatic behavior
@@ -35,11 +35,19 @@ procd respawn policy. Stopping/crashing Junction does not stop recovery.
 
 ## Installation while package builds are unavailable
 
-The installer only selects recovery-capable 1.1.1 APKs. Older 1.0/1.1 releases are
+The installer only selects recovery-capable 1.1.2 APKs. Older 1.0/1.1/1.1.1 releases are
 excluded. Set `JUNCTION_SOURCE_ONLY=1` when running the installer to stage and
 install the current source files directly, without querying or installing APKs.
-Source installs display `1.1.1-source`; package installs display their APK version.
-Update the Switchyard router plugin first so source toggles use RPC v19.
+Source installs display `1.1.2-source`; package installs display their APK version.
+Update the Switchyard router plugin first so source toggles use RPC v20.
+
+## Inactive profile removal
+
+Disabled managed sources can be removed even while their AP is unavailable.
+The recovery command lock serializes the removal against snapshots and restores.
+A pending protected change or unsaved configuration blocks removal. Inactive
+removal deletes the saved profile and restarts only Junction, without Wi-Fi or
+network/firewall reloads. Active removals continue to require protected recovery.
 
 ## Phone controls
 

@@ -122,6 +122,21 @@ jr_begin() {
 	printf '%s\n' "$now" > "$JR_RUN/$r.down"
 	jr_log "$r: protected wireless operation started"
 }
+# Remove a disabled managed profile under the recovery command lock. This is
+# configuration maintenance: no live radio changes and no AP-health prerequisite.
+jr_forget() {
+	local iface=$1 r package
+	jr_valid "$iface" || return 1
+	r=$(uci -q get "wireless.jc_$iface.device")
+	jr_valid "$r" || return 1
+	[ "$(uci -q get "wireless.jc_$iface.mode")" = sta ] || return 1
+	[ "$(uci -q get "wireless.jc_$iface.disabled")" = 1 ] || return 1
+	[ ! -f "$JR_DIR/$r/pending" ] || { echo '{"error":"A protected source change is pending. Refresh before removing this profile."}'; return 1; }
+	for package in wireless network firewall junction; do
+		[ -z "$(uci changes "$package")" ] || { echo '{"error":"Unsaved router configuration changes must be applied or reverted first."}'; return 1; }
+	done
+	JUNCTION_INACTIVE_EDIT=1 /usr/sbin/junction remove "$iface"
+}
 jr_seal() {
 	jr_valid "$1" || return 1
 	[ -f "$JR_DIR/$1/pending" ] || return 1
@@ -297,6 +312,7 @@ jr_command() {
 	case "$1" in
 		begin) jr_begin "$2" ;;
 		seal) jr_seal "$2" ;;
+		forget) jr_forget "$2" ;;
 		restore) jr_restore "$2" ;;
 		rescue) jr_rescue "$2" ;;
 		tick) jr_tick ;;

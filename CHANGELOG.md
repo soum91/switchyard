@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — source editing and local router connectivity
+
+- Keep direct requests to private LAN routers on a dedicated Wi-Fi session, wait briefly for connectivity during handover, and preserve cancellation. Mutation requests are never automatically replayed.
+- Keep failed source edits/removals open with visible errors; prevent duplicate submissions and silent saves when configuration is missing. Mark failed refreshes as stale and remove the unsupported Parallel option from the source picker.
+- Build RPC v20 source rows from saved profiles even while the daemon restarts, removing obsolete cached rows and taking enabled flags from current configuration.
+- Junction 1.1.2 removes disabled managed profiles under the independent recovery lock without requiring a healthy AP or reloading Wi-Fi. Active-source changes retain protected recovery. Pending edits and unsaved configuration block inactive removal.
+- Device connectivity, source editing, and automatic recovery still require physical verification. CI validates compilation; host simulations validate the inactive-profile removal and recovery paths.
+
 ## Unreleased — recovery on stock OpenWrt BusyBox
 
 - Replace the optional external `timeout` utility with a self-contained bounded command runner. Stock OpenWrt disables the BusyBox timeout applet by default; its absence previously left a live watchdog unable to observe AP health or create snapshots.

@@ -36,7 +36,7 @@ log() {
 # Wireless writes use a private UCI staging directory. A killed writer cannot
 # leave global /tmp/.uci deltas that block the independent rollback service.
 uci() {
-	if [ -n "$JUNCTION_UCI_DIR" ]; then command uci -P "$JUNCTION_UCI_DIR" "$@"
+	if [ -n "${JUNCTION_UCI_DIR:-}" ]; then command uci -P "$JUNCTION_UCI_DIR" "$@"
 	else command uci "$@"; fi
 }
 guard_begin() {
@@ -59,7 +59,7 @@ guard_seal() {
 	return "$rc"
 }
 guard_abort() {
-	local dir=$JUNCTION_UCI_DIR
+	local dir=${JUNCTION_UCI_DIR:-}
 	unset JUNCTION_UCI_DIR
 	[ -z "$dir" ] || rm -rf "$dir"
 	GUARD_RADIO=; GUARD_ARMED=0
@@ -851,16 +851,29 @@ add() {
 }
 
 remove() {
-	local iface=$1 s managed zone radio found=
+	local iface=$1 s managed zone radio found= inactive=0
+	case "$iface" in ''|*[!A-Za-z0-9_]*) echo '{"error":"Pick a source."}'; return 1 ;; esac
 	radio=$(uci -q get "wireless.jc_$iface.device")
-	[ -z "$radio" ] || guard_begin "$radio" || { echo '{"error":"Wi-Fi recovery is not ready. No source removed."}'; return 1; }
+	if [ -n "$radio" ] && [ "$(uci -q get "wireless.jc_$iface.disabled")" = 1 ]; then
+		if [ "${JUNCTION_INACTIVE_EDIT:-0}" != 1 ]; then
+			/usr/sbin/junction-recovery forget "$iface"
+			return $?
+		fi
+		inactive=1
+		JUNCTION_UCI_DIR="/var/run/junction-uci/forget-$iface"
+		umask 077
+		rm -rf "$JUNCTION_UCI_DIR"
+		mkdir -p "$JUNCTION_UCI_DIR" || return 1
+	else
+		[ -z "$radio" ] || guard_begin "$radio" || { echo '{"error":"Wi-Fi recovery is not ready. No source removed."}'; return 1; }
+	fi
 	for s in $(uci -q show junction | sed -n 's/^junction\.\([^.=]*\)=uplink$/\1/p'); do
 		[ "$(uci -q get "junction.$s.iface")" = "$iface" ] || continue
 		found=1
 		managed=$(uci -q get "junction.$s.managed")
 		uci delete "junction.$s"
 	done
-	[ -n "$found" ] || { echo '{"error":"That source isn'"'"'t in Junction."}'; return 1; }
+	[ -n "$found" ] || { guard_abort; echo '{"error":"That source isn'"'"'t in Junction."}'; return 1; }
 	if [ "$managed" = 1 ]; then
 		uci -q delete "wireless.jc_$iface"
 		uci -q delete "network.$iface"
@@ -868,10 +881,11 @@ remove() {
 		[ -n "$zone" ] && uci -q del_list "firewall.$zone.network=$iface"
 		uci commit wireless && uci commit network && uci commit firewall || { guard_abort; return 1; }
 	fi
-	uci commit junction
-	[ -z "$radio" ] || guard_seal || return 1
+	uci commit junction || { guard_abort; return 1; }
+	if [ "$inactive" = 1 ]; then guard_abort
+	else [ -z "$radio" ] || guard_seal || return 1; fi
 	log "removed $iface"
-	( sleep 1; [ "$managed" = 1 ] && { /etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload "$radio"; }; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+	( sleep 1; [ "$managed" = 1 ] && [ "$inactive" != 1 ] && { /etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload "$radio"; }; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
 	echo '{"ok":true}'
 }
 

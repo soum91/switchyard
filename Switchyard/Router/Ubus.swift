@@ -21,6 +21,7 @@ final class UbusClient {
     let user: String
     let pass: String
     private var sid: String?
+    private let session: URLSession
 
     private static let anon = "00000000000000000000000000000000"
 
@@ -28,6 +29,20 @@ final class UbusClient {
         self.host = host.trimmingCharacters(in: .whitespacesAndNewlines)
         self.user = user
         self.pass = pass
+        // Keep local router requests on Wi-Fi when iOS prefers cellular for
+        // internet. A separate session also avoids shared pooled connections
+        // surviving a radio handover. Do not retry mutations automatically.
+        let config = URLSessionConfiguration.ephemeral
+        let address = self.host.split(separator: ":").first.map(String.init) ?? self.host
+        let octets = address.split(separator: ".").compactMap { Int($0) }
+        let local = address.hasSuffix(".local") || (octets.count == 4 &&
+            (octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) ||
+             (octets[0] == 172 && (16...31).contains(octets[1])) ||
+             (octets[0] == 169 && octets[1] == 254)))
+        config.allowsCellularAccess = !local
+        config.waitsForConnectivity = true
+        config.timeoutIntervalForResource = 20
+        session = URLSession(configuration: config)
     }
 
     private enum Fail: Error { case denied, status(Int), notFound }
@@ -42,11 +57,15 @@ final class UbusClient {
         let data: Data
         let resp: URLResponse
         do {
-            (data, resp) = try await URLSession.shared.data(for: req)
+            (data, resp) = try await session.data(for: req)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let e as URLError where e.code == .cancelled {
+            throw CancellationError()
         } catch let e as URLError where e.code == .timedOut {
             throw RouterError.message("The router RPC at \(host) timed out. Check local connectivity or try refreshing; this does not by itself mean a router reboot is needed.")
         } catch {
-            throw RouterError.message("Can't reach the router at \(host). Are you on its Wi-Fi? (\(error.localizedDescription))")
+            throw RouterError.message("Local router request to \(host) failed: \(error.localizedDescription). Check Switchyard's Local Network permission in Settings. Any source change may need refreshing before retrying.")
         }
         if (resp as? HTTPURLResponse)?.statusCode == 404 {
             throw RouterError.message("The router has no /ubus endpoint. Run the Switchyard install command on it, it turns that on.")

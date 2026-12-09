@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 19;
+const VERSION = 20;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -1571,6 +1571,20 @@ function uplinks() {
 		push(cfg, { sec: s['.name'], iface: s.iface, name: s.name, weight: s.weight || 'auto', enabled: s.enabled != '0', managed: s.managed == '1', anchor: s.anchor == '1', rotate: s.rotate == '1' });
 	});
 	st.cfg = cfg;
+	// The daemon may be stopped/restarting. Saved profiles must remain editable
+	// without retaining removed rows or reporting stale enabled flags as "Off".
+	let current = [];
+	for (let p in cfg) {
+		let item = null;
+		for (let u in st.uplinks || [])
+			if (u.iface == p.iface) { item = u; break; }
+		if (!item) item = { iface: p.iface, healthy: false, share: 0, reason: 'Waiting for source status' };
+		item.name = p.name || item.name || p.iface;
+		item.enabled = p.enabled ? 1 : 0;
+		if (!p.enabled) { item.healthy = false; item.share = 0; }
+		push(current, item);
+	}
+	st.uplinks = current;
 	st.on = c.get('junction', 'main', 'enabled') != '0';
 	st.rotation_mode = c.get('junction', 'main', 'rotation_mode') || 'off';
 	st.speed_min = num(c.get('junction', 'main', 'speed_min') || '10');

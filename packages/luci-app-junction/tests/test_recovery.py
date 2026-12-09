@@ -145,6 +145,47 @@ jr_pause() {{ uci set junction.main.enabled=0; uci set junction.main.rotation_mo
         self.runsh('jr_tick; jr_begin radio0', 100)
     def action(self):
         p=self.root/'actions'; return p.read_text() if p.exists() else ''
+    def disabled_profile(self):
+        self.state['config'].update({'wireless.jc_wwan2': 'wifi-iface',
+            'wireless.jc_wwan2.device': 'radio0', 'wireless.jc_wwan2.mode': 'sta',
+            'wireless.jc_wwan2.disabled': '1', 'network.wwan2': 'interface',
+            'junction.saved': 'uplink', 'junction.saved.iface': 'wwan2',
+            'junction.saved.managed': '1', 'junction.saved.enabled': '0'})
+        self.state['radio0']='down'; self.save()
+    def forget_gate(self, code):
+        body=SOURCE.read_text().split('jr_forget() {',1)[1].split('\njr_seal()',1)[0]
+        body='jr_forget() {'+body.replace('JUNCTION_INACTIVE_EDIT=1 /usr/sbin/junction remove', 'forget_callback')
+        return self.runsh(body+'\nforget_callback() { echo CALLED; }\n'+code)
+    def test_inactive_removal_gate_does_not_need_healthy_ap_or_heartbeat(self):
+        self.disabled_profile()
+        self.assertIn('CALLED', self.forget_gate('jr_forget wwan2'))
+        self.assertEqual(self.action(), '')
+    def test_inactive_removal_gate_blocks_pending_change(self):
+        self.disabled_profile()
+        d=self.root/'persistent/radio0'; d.mkdir(parents=True); (d/'pending').touch()
+        self.assertNotIn('CALLED', self.forget_gate('! jr_forget wwan2'))
+    def test_inactive_removal_gate_blocks_active_source_and_unsaved_changes(self):
+        self.disabled_profile()
+        self.state['config']['wireless.jc_wwan2.disabled']='0'; self.save()
+        self.assertNotIn('CALLED', self.forget_gate('! jr_forget wwan2'))
+        self.state['config']['wireless.jc_wwan2.disabled']='1'; self.state['dirty']=True; self.save()
+        self.assertNotIn('CALLED', self.forget_gate('! jr_forget wwan2'))
+    def test_inactive_remove_deletes_profile_without_radio_reload(self):
+        self.disabled_profile()
+        source=(SOURCE.parent/'junction.sh').read_text()
+        extract=lambda name: name+'() {'+source.split(name+'() {',1)[1].split('\n}',1)[0]+'\n}'
+        code='\n'.join(extract(n) for n in ('uci','guard_abort','remove'))
+        code=code.replace('/var/run/junction-uci',str(self.root/'staging'))
+        code=code.replace('/etc/init.d/network reload','record network').replace('/etc/init.d/firewall reload','record firewall').replace('/etc/init.d/junction restart','record junction')
+        code+='\nrecord() { echo "$1" >> "$FIXTURE/calls"; }\nsleep() { :; }\nlog() { :; }\nwan_zone() { :; }\nJUNCTION_INACTIVE_EDIT=1\nremove wwan2\nwait\n'
+        out=self.runsh(code); self.reload()
+        self.assertIn('"ok":true',out)
+        self.assertNotIn('junction.saved',self.state['config'])
+        self.assertNotIn('wireless.jc_wwan2',self.state['config'])
+        self.assertNotIn('network.wwan2',self.state['config'])
+        self.assertEqual((self.root/'calls').read_text(),'junction\n')
+        self.assertEqual(self.action(),'')
+        self.assertEqual(self.state['config']['wireless.sta_radio1.disabled'],'0')
     def test_sixty_second_retry_and_bounded_ap_only_fallback(self):
         self.tick(100); self.tick(115)  # establish healthy snapshot
         self.state['radio0']='down'; self.save()

@@ -64,9 +64,18 @@ struct SourcesView: View {
     @State private var adding = false
     @State private var editing: RUplinks.Link?
     @State private var poll: Task<Void, Never>?
+    @State private var loadError: String?
 
     var body: some View {
         List {
+            if let loadError {
+                Section {
+                    Text("Source status could not be refreshed. Displayed values may be stale.")
+                        .foregroundStyle(.orange)
+                    Text(loadError).font(.footnote)
+                    Button("Retry") { Task { await load() } }
+                }
+            }
             if let d = data {
                 if d.installed != true {
                     Section {
@@ -84,7 +93,7 @@ struct SourcesView: View {
                     } header: {
                         Text("Sources")
                     } footer: {
-                        Text("Anchors stay fixed. Auto-rotation profiles compete on radios without anchors or unmanaged stations; parallel sources still share traffic when compatible.")
+                        Text("One active upstream per radio. Anchors stay fixed; saved profiles can be edited or removed while inactive.")
                     }
                     settings(d)
                 }
@@ -116,8 +125,12 @@ struct SourcesView: View {
     }
 
     private func load() async {
-        do { data = try decodeJSON(RUplinks.self, try await model.link.call("uplinks", [:], timeout: 10)) }
-        catch { model.say(error.localizedDescription) }
+        do {
+            data = try decodeJSON(RUplinks.self, try await model.link.call("uplinks", [:], timeout: 10))
+            loadError = nil
+        } catch is CancellationError {
+            return
+        } catch { loadError = error.localizedDescription }
     }
 
     private func overview(_ d: RUplinks) -> some View {
@@ -277,10 +290,15 @@ struct SourceEditor: View {
     @State private var anchor = false
     @State private var rotate = false
     @State private var confirmRemove = false
+    @State private var saving = false
+    @State private var formError: String?
 
     var body: some View {
         NavigationStack {
             Form {
+                if let formError {
+                    Section { Text(formError).foregroundStyle(.red) }
+                }
                 Section {
                     TextField("Name", text: $name)
                     Toggle("Use this source", isOn: $enabled)
@@ -330,7 +348,7 @@ struct SourceEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save(first: false) } }
+                ToolbarItem(placement: .confirmationAction) { Button(saving ? "Saving…" : "Save") { save(first: false) }.disabled(saving) }
             }
             .onAppear {
                 name = cfg?.name ?? link.title
@@ -342,9 +360,16 @@ struct SourceEditor: View {
             .confirmationDialog("Remove \(link.title)?", isPresented: $confirmRemove, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) {
                     Task {
-                        await model.run("jc", "uplink_remove", ["iface": link.iface], done: "Removed \(link.title).")
-                        await done()
-                        dismiss()
+                        guard !saving else { return }
+                        saving = true
+                        defer { saving = false }
+                        formError = nil
+                        if await model.run("jc", "uplink_remove", ["iface": link.iface], done: "Removed \(link.title).") != nil {
+                            await done()
+                            dismiss()
+                        } else {
+                            formError = model.toast ?? "Removal failed. Refresh before retrying."
+                        }
                     }
                 }
             }
@@ -352,13 +377,22 @@ struct SourceEditor: View {
     }
 
     private func save(first: Bool) {
-        guard let sec = cfg?.sec else { dismiss(); return }
+        guard !saving else { return }
+        guard let sec = cfg?.sec else {
+            formError = "Source configuration is unavailable. Close this editor and refresh the source list."
+            return
+        }
+        saving = true
+        formError = nil
         var args: [String: Any] = ["sec": sec, "name": name, "enabled": enabled, "anchor": anchor, "rotate": rotate && !anchor, "weight": auto ? "auto" : String(Int(weight))]
         if first { args["first"] = true }
         Task {
+            defer { saving = false }
             if await model.run("jc", "uplink_set", args, done: "Saved.") != nil {
                 await done()
                 dismiss()
+            } else {
+                formError = model.toast ?? "Saving failed. Refresh before retrying."
             }
         }
     }
@@ -378,7 +412,7 @@ struct AddSourceSheet: View {
     @State private var saving = false
     @State private var confirmSwitch = false
     @State private var formError: String?
-    @State private var kind = "parallel"
+    @State private var kind = "saved"
     @State private var selectedAP: RScan.Net?
     @State private var scanSource: String?
 
@@ -386,10 +420,10 @@ struct AddSourceSheet: View {
     private var selectedRadio: RUplinks.Radio? { radios.first { $0.sec == radio } }
     private var occupiedBy: String? { selectedRadio?.busy }
     private var actionTitle: String {
-        kind == "auto" ? "Add to rotation" : kind == "saved" ? "Save profile" : occupiedBy == nil ? "Connect" : kind == "parallel" ? "Add parallel" : "Switch"
+        kind == "auto" ? "Add to rotation" : kind == "saved" ? "Save profile" : occupiedBy == nil ? "Connect" : "Switch"
     }
     private var canConnect: Bool {
-        selectedRadio != nil && (occupiedBy == nil || kind != "parallel" || (selectedAP?.s == ssid && selectedAP?.b != nil && selectedAP?.c != nil)) && !ssid.isEmpty && ssid.utf8.count <= 32 &&
+        selectedRadio != nil && !ssid.isEmpty && ssid.utf8.count <= 32 &&
         (key.isEmpty || (8...63).contains(key.utf8.count)) && !scanning && !saving
     }
 
@@ -404,16 +438,15 @@ struct AddSourceSheet: View {
                     }
                     Picker("Connection mode", selection: $kind) {
                         if occupiedBy != nil {
-                            Text("Parallel").tag("parallel")
                             Text("Replace existing").tag("replace")
                         } else {
-                            Text("Connect now").tag("parallel")
+                            Text("Connect now").tag("replace")
                         }
                         Text("Automatic rotation").tag("auto")
                         Text("Save for later").tag("saved")
                     }
-                    if let occupiedBy, kind == "parallel" {
-                        Text("Keep \(occupiedBy) and add a scanned AP on the same channel, if the radio supports it.")
+                    if let occupiedBy, kind == "replace" {
+                        Text("\(occupiedBy) already uses this radio. Save another profile or replace the existing upstream.")
                             .font(.footnote)
                     }
                     ForEach(radios.filter { $0.busy != nil }) { r in
@@ -421,7 +454,7 @@ struct AddSourceSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("Parallel preserves profiles but may briefly reload Wi-Fi. Rotation saves a standby profile and activates it only on an eligible radio. Save for later stays inactive.")
+                    Text("Connecting or replacing an upstream may briefly interrupt that radio. Save for later stays inactive.")
                 }
                 Section {
                     Button {
@@ -475,7 +508,7 @@ struct AddSourceSheet: View {
                 }
             }
             .onAppear { if radio.isEmpty { radio = free.first?.sec ?? radios.first?.sec ?? "" } }
-            .onChange(of: radio) { _, _ in scan = []; ssid = ""; key = ""; name = ""; selectedAP = nil; scanSource = nil; kind = "parallel"; formError = nil }
+            .onChange(of: radio) { _, _ in scan = []; ssid = ""; key = ""; name = ""; selectedAP = nil; scanSource = nil; kind = "saved"; formError = nil }
             .confirmationDialog("Switch upstream on this radio?", isPresented: $confirmSwitch, titleVisibility: .visible) {
                 Button("Switch to \(ssid)", role: .destructive) { Task { await add() } }
                 Button("Cancel", role: .cancel) {}
@@ -517,9 +550,6 @@ struct AddSourceSheet: View {
         if kind == "saved" || kind == "auto" { args["kind"] = kind }
         else if let occupiedBy {
             if kind == "replace" { args["replace"] = occupiedBy }
-            else if let ap = selectedAP, let b = ap.b, let c = ap.c {
-                args["kind"] = "parallel"; args["bssid"] = b.lowercased(); args["channel"] = c
-            }
         }
         do {
             let r = try await model.link.call("uplink_add", args, timeout: 20)
