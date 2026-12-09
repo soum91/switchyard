@@ -1,5 +1,13 @@
 # Changelog
 
+## [junction-build-21] - 2026-12-09
+
+## Verified changes since junction-build-20
+
+- Persist Junction source deletions and allow edits during recovery observation ([`1fa7e6f8`](https://github.com/soum91/switchyard/commit/1fa7e6f83acdc816931f8e237bcb4fc389cd9879); `.github/workflows/packages.yml`, `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/RECOVERY.md`, and 7 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/junction-build-20...junction-build-21)
+
 ## Junction 1.1.3 — persistent source edits
 
 - Fixed private UCI commits for source changes and recovery. The old staging option silently skipped commits on OpenWrt.
