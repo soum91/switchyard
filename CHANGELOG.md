@@ -1,5 +1,16 @@
 # Changelog
 
+## [build-42] - 2026-12-09
+
+## Verified changes since build-41
+
+- Restore local router source controls and inactive profile removal ([`32b21c63`](https://github.com/soum91/switchyard/commit/32b21c63dbc20e2520fd6bc7ec0db8cdf904c66a); `Switchyard/Router/RouterSources.swift`, `Switchyard/Router/Ubus.swift`, `packages/luci-app-junction/Makefile`, and 7 more)
+- Fix recovery on stock OpenWrt without optional timeout utility ([`7e59cb89`](https://github.com/soum91/switchyard/commit/7e59cb8957c9df6d9e36a92936331876f2f00b55); `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/RECOVERY.md`, `packages/luci-app-junction/files/junction-recovery.sh`, and 4 more)
+- Bound SDK downloads and allow recovery source installation ([`4b0ac692`](https://github.com/soum91/switchyard/commit/4b0ac6920d6f547e64e8bf52712651892c962bc9); `.github/workflows/packages.yml`, `packages/luci-app-junction/RECOVERY.md`, `packages/luci-app-junction/install.sh`, and 1 more)
+- Add independent per-radio recovery and guard Junction wireless changes ([`efbbc651`](https://github.com/soum91/switchyard/commit/efbbc651591ca71c6b38a195a2ae30edfc624626); `.github/workflows/packages.yml`, `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/RECOVERY.md`, and 10 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-41...build-42)
+
 ## Unreleased — source editing and local router connectivity
 
 - Keep direct requests to private LAN routers on a dedicated Wi-Fi session, wait briefly for connectivity during handover, and preserve cancellation. Mutation requests are never automatically replayed.
