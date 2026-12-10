@@ -1,5 +1,14 @@
 # Changelog
 
+## [build-43] - 2026-12-10
+
+## Verified changes since build-42
+
+- Keep cancelled ASUS dashboard refreshes from reporting the router offline ([`a53ba2c9`](https://github.com/soum91/switchyard/commit/a53ba2c93d686d4cca9b3d844a356dba8f083fbc); `Switchyard/Router/RouterModel.swift`)
+- Persist Junction source deletions and allow edits during recovery observation ([`1fa7e6f8`](https://github.com/soum91/switchyard/commit/1fa7e6f83acdc816931f8e237bcb4fc389cd9879); `.github/workflows/packages.yml`, `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/RECOVERY.md`, and 7 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-42...build-43)
+
 ## [lightsout-build-21] - 2026-12-09
 
 ## Verified changes since lightsout-build-12
