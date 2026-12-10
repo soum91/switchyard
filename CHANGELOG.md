@@ -1,5 +1,13 @@
 # Changelog
 
+## [build-46] - 2026-12-10
+
+## Verified changes since build-45
+
+- Junction 1.3: saved sources per radio, anchoring, auto-switch and change rollback; fix Drop below ([`d9d0b023`](https://github.com/soum91/switchyard/commit/d9d0b023c050f74e963b0407a3165d6f2afd0c21); `Switchyard/Router/RouterSources.swift`, `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.init`, and 2 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-45...build-46)
+
 ## [junction-build-23] - 2026-12-10
 
 ## Verified changes since junction-build-22
