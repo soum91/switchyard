@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.46",
+          "buildVersion": "46",
+          "date": "2026-12-10T06:02:30Z",
+          "localizedDescription": "- Junction 1.3: saved sources per radio, anchoring, auto-switch and change rollback; fix Drop below (d9d0b02)\n- docs: record factual changes for build-45 [skip ci] (5645b90)\n- docs: record factual changes for lightsout-build-22 [skip ci] (519fd4e)\n- docs: record factual changes for junction-build-22 [skip ci] (e129ef2)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-46/Switchyard-1.0.46-build-46.ipa",
+          "size": 5912684,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.45",
           "buildVersion": "45",
           "date": "2026-12-10T04:50:45Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-20/Switchyard-1.0.0-build-20.ipa",
           "size": 931828,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.19",
-          "buildVersion": "19",
-          "date": "2026-11-10T07:49:18Z",
-          "localizedDescription": "- TP-Link: note which pages the router's own interface uses (17b6b78)\n- docs: record factual changes for build-18 [skip ci] (8801e9a)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-19/Switchyard-1.0.0-build-19.ipa",
-          "size": 909154,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.45",
-      "versionDate": "2026-12-10T04:50:45Z",
-      "versionDescription": "- Junction: roll back to the pre-rewrite version and remove the Wi-Fi recovery watchdog (cc320e8)\n- docs: record factual changes for build-44 [skip ci] (d131e30)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-45/Switchyard-1.0.45-build-45.ipa",
-      "size": 5904802,
+      "version": "1.0.46",
+      "versionDate": "2026-12-10T06:02:30Z",
+      "versionDescription": "- Junction 1.3: saved sources per radio, anchoring, auto-switch and change rollback; fix Drop below (d9d0b02)\n- docs: record factual changes for build-45 [skip ci] (5645b90)\n- docs: record factual changes for lightsout-build-22 [skip ci] (519fd4e)\n- docs: record factual changes for junction-build-22 [skip ci] (e129ef2)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-46/Switchyard-1.0.46-build-46.ipa",
+      "size": 5912684,
       "appPermissions": {}
     }
   ],
