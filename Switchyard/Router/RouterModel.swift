@@ -28,7 +28,7 @@ final class RouterModel: ObservableObject {
     init(link: SwitchyardLink) { self.link = link }
 
     func start(every seconds: Double = 3) {
-        poller?.cancel()
+        guard poller == nil else { return }
         poller = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
@@ -43,11 +43,12 @@ final class RouterModel: ObservableObject {
     }
 
     func refresh() async {
-        guard !refreshing, !identifyingClients else { return }
+        guard !Task.isCancelled, !refreshing, !identifyingClients else { return }
         refreshing = true
         defer { refreshing = false }
         do {
             let s = try decodeJSON(RStatus.self, try await link.call("status"))
+            try Task.checkCancellation()
             if let rx = s.up?.rx, let tx = s.up?.tx {
                 let now = Date()
                 if let l = last, now.timeIntervalSince(l.at) > 0.5, rx >= l.rx, tx >= l.tx {
@@ -60,10 +61,15 @@ final class RouterModel: ObservableObject {
             status = s
             error = nil
             notInstalled = false
+        } catch is CancellationError {
+            return
+        } catch where Task.isCancelled {
+            return
         } catch RouterError.notInstalled {
             notInstalled = true
             error = RouterError.notInstalled.errorDescription
         } catch {
+            notInstalled = false
             self.error = error.localizedDescription
         }
     }
