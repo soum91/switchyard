@@ -1,5 +1,13 @@
 # Changelog
 
+## [build-44] - 2026-12-10
+
+## Verified changes since build-43
+
+- Add interactive local and Tailscale SSH terminals with host key verification ([`861f7b1d`](https://github.com/soum91/switchyard/commit/861f7b1d7e9dd6b68c1b5ce7a21154f94e328e4f); `Switchyard/App/SwitchyardApp.swift`, `Switchyard/Router/RouterTerminals.swift`, `project.yml`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-43...build-44)
+
 ## [build-43] - 2026-12-10
 
 ## Verified changes since build-42
