@@ -20,6 +20,7 @@ struct RUplinks: Decodable, Equatable {
         var weight: String?
         var share: Int?
         var reason: String?
+        var anchor: Bool?
         var id: String { iface }
         var title: String { (name?.isEmpty == false ? name : nil) ?? ssid ?? iface }
     }
@@ -30,6 +31,7 @@ struct RUplinks: Decodable, Equatable {
         var weight: String?
         var enabled: Bool?
         var managed: Bool?
+        var anchor: Bool?
         var id: String { sec }
     }
     struct Radio: Decodable, Equatable, Identifiable {
@@ -45,6 +47,8 @@ struct RUplinks: Decodable, Equatable {
     var mode: String?
     var active: String?
     var min_signal: Int?
+    var auto_switch: Bool?
+    var rollback: Bool?
     var uplinks: [Link]?
     var cfg: [Cfg]?
     var radios: [Radio]?
@@ -58,6 +62,8 @@ struct SourcesView: View {
     @State private var adding = false
     @State private var editing: RUplinks.Link?
     @State private var poll: Task<Void, Never>?
+    @State private var signalDraft: Int?
+    @State private var signalSend: Task<Void, Never>?
 
     var body: some View {
         List {
@@ -78,7 +84,7 @@ struct SourcesView: View {
                     } header: {
                         Text("Sources")
                     } footer: {
-                        Text("Each radio can hold one source. Whichever radio connects to a source stays on that source's channel, so your own Wi-Fi on that band moves with it. A source added here that can't connect within 90 s is switched off, because until it connects that radio's own Wi-Fi stays down.")
+                        Text("Each radio has one live source; add more and they're saved for later. Turning a saved one on takes over its radio. If the live one can't connect (90 s for a new source, 10 min for one that worked), the next saved source on that radio takes over. An anchored source is the main route whenever it works and is never replaced automatically. After any change, the old settings come back by themselves if none of your own Wi-Fi is up within 150 s.")
                     }
                     settings(d)
                 }
@@ -110,7 +116,10 @@ struct SourcesView: View {
     }
 
     private func load() async {
-        do { data = try decodeJSON(RUplinks.self, try await model.link.call("uplinks", [:], timeout: 10)) }
+        do {
+            data = try decodeJSON(RUplinks.self, try await model.link.call("uplinks", [:], timeout: 10))
+            if let draft = signalDraft, signalSend == nil, data?.min_signal == draft { signalDraft = nil }
+        }
         catch { model.say(error.localizedDescription) }
     }
 
@@ -134,6 +143,10 @@ struct SourcesView: View {
             if d.on != false, total > 0 {
                 ShareBar(links: d.uplinks ?? [])
             }
+            if d.rollback == true {
+                Label("Checking the last change. If none of your own Wi-Fi comes back within 150 s, the router puts the old settings back.", systemImage: "arrow.uturn.backward.circle")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -145,6 +158,9 @@ struct SourcesView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(u.title)
+                    if d.cfg(for: u.iface)?.anchor == true {
+                        Image(systemName: "anchor").font(.caption).foregroundStyle(Theme.accent).accessibilityLabel("Anchored")
+                    }
                     if d.active == u.iface && d.on != false {
                         Text("MAIN").font(.caption2.weight(.bold)).foregroundStyle(Theme.accent)
                     }
@@ -160,7 +176,7 @@ struct SourcesView: View {
     }
 
     private func detail(_ u: RUplinks.Link) -> String {
-        if u.enabled == 0 { return "Off" }
+        if u.enabled == 0 { return "Saved, not in use" }
         if u.healthy != true { return u.reason?.isEmpty == false ? u.reason! : "Down" }
         var p: [String] = []
         if let s = u.signal { p.append("\(s) dBm") }
@@ -179,20 +195,36 @@ struct SourcesView: View {
                 Text("Failover").tag("failover")
             }
             .pickerStyle(.segmented)
-            Stepper(value: Binding(get: { d.min_signal ?? -82 }, set: { v in
-                data?.min_signal = v
-                Task { await model.run("jc", "uplink_set", ["min_signal": v]) }
+            Stepper(value: Binding(get: { signalDraft ?? d.min_signal ?? -82 }, set: { v in
+                signalDraft = v
+                // send once tapping stops, so the router isn't restarted on every tap
+                signalSend?.cancel()
+                signalSend = Task {
+                    try? await Task.sleep(for: .seconds(1.2))
+                    guard !Task.isCancelled else { return }
+                    await model.run("jc", "uplink_set", ["min_signal": v], done: "Drop below \(v) dBm saved.")
+                    signalSend = nil
+                    await load()
+                }
             }), in: -95 ... -60, step: 1) {
                 HStack {
                     Text("Drop below")
                     Spacer()
-                    Text("\(d.min_signal ?? -82) dBm").foregroundStyle(.secondary).monospacedDigit()
+                    Text("\(signalDraft ?? d.min_signal ?? -82) dBm").foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            Toggle(isOn: Binding(get: { d.auto_switch != false }, set: { on in
+                Task { await model.run("jc", "uplink_set", ["auto_switch": on], done: on ? "Saved sources take over automatically." : "Saved sources only switch when you do it."); await load() }
+            })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Switch to a saved source")
+                    Text("When a radio's live source can't connect").font(.caption).foregroundStyle(.secondary)
                 }
             }
         } header: {
             Text("Settings")
         } footer: {
-            Text("Spread: each device and site pair sticks to one source, so logins and streams don't break, and the rest is spread by weight. One download still uses one source; several at once add up. Failover: everything uses the top working source.")
+            Text("Spread: each device and site pair sticks to one source, so logins and streams don't break, and the rest is spread by weight. One download still uses one source; several at once add up. Failover: everything uses the top working source. Anchored sources are never dropped for weak signal.")
         }
     }
 }
@@ -231,6 +263,7 @@ struct SourceEditor: View {
     @State private var auto = true
     @State private var weight = 50.0
     @State private var enabled = true
+    @State private var anchor = false
     @State private var confirmRemove = false
 
     var body: some View {
@@ -239,6 +272,11 @@ struct SourceEditor: View {
                 Section {
                     TextField("Name", text: $name)
                     Toggle("Use this source", isOn: $enabled)
+                    Toggle("Anchor", isOn: $anchor)
+                } footer: {
+                    Text(anchor
+                         ? "Anchored: the router's main route whenever it works, never dropped for weak signal and never replaced by a saved source. It's only switched off if it's been down 10 minutes and none of your own Wi-Fi is up."
+                         : "Turning on a saved source takes over its radio; the source that was live there is kept as a saved one.")
                 }
                 if mode == "balance" {
                     Section {
@@ -283,6 +321,7 @@ struct SourceEditor: View {
             .onAppear {
                 name = cfg?.name ?? link.title
                 enabled = cfg?.enabled != false
+                anchor = cfg?.anchor == true
                 if let w = cfg?.weight, let n = Double(w) { auto = false; weight = n } else { auto = true }
             }
             .confirmationDialog("Remove \(link.title)?", isPresented: $confirmRemove, titleVisibility: .visible) {
@@ -299,7 +338,7 @@ struct SourceEditor: View {
 
     private func save(first: Bool) {
         guard let sec = cfg?.sec else { dismiss(); return }
-        var args: [String: Any] = ["sec": sec, "name": name, "enabled": enabled, "weight": auto ? "auto" : String(Int(weight))]
+        var args: [String: Any] = ["sec": sec, "name": name, "enabled": enabled, "anchor": anchor, "weight": auto ? "auto" : String(Int(weight))]
         if first { args["first"] = true }
         Task {
             await model.run("jc", "uplink_set", args, done: "Saved.")
@@ -334,8 +373,8 @@ struct AddSourceSheet: View {
                             Text(r.bandLabel + (r.busy == nil ? "" : " (in use)")).tag(r.sec)
                         }
                     }
-                    if !selectedIsFree {
-                        Text("You can scan this radio without removing its source. To connect a different source, first switch off the current upstream on the Wi-Fi page.")
+                    if !selectedIsFree && !radio.isEmpty {
+                        Text("This radio already has a live source, so this one is saved for later. Turn it on from its row to switch, or let it take over if the live one fails.")
                             .font(.footnote)
                     }
                     ForEach(radios.filter { $0.busy != nil }) { r in
@@ -343,7 +382,7 @@ struct AddSourceSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("Scan either radio. Connecting another upstream requires a free radio; scans on active radios may briefly affect traffic.")
+                    Text("Scan either radio. Scans on a radio with a live source may briefly affect traffic.")
                 }
                 Section {
                     Button {
@@ -379,8 +418,8 @@ struct AddSourceSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving { ProgressView() } else {
-                        Button("Connect") { Task { await add() } }
-                            .disabled(!selectedIsFree || radio.isEmpty || ssid.isEmpty || (!key.isEmpty && key.count < 8))
+                        Button(selectedIsFree ? "Connect" : "Save") { Task { await add() } }
+                            .disabled(radio.isEmpty || ssid.isEmpty || (!key.isEmpty && key.count < 8))
                     }
                 }
             }
@@ -404,7 +443,7 @@ struct AddSourceSheet: View {
         saving = true
         defer { saving = false }
         let r = await model.run("jc", "uplink_add", ["radio": radio, "ssid": ssid, "key": key, "name": name.isEmpty ? ssid : name],
-                                done: "Connecting to \(ssid). Your Wi-Fi on that band restarts for a few seconds.", timeout: 15)
+                                done: selectedIsFree ? "Connecting to \(ssid). Your Wi-Fi on that band restarts for a few seconds." : "Saved \(ssid) for later.", timeout: 15)
         if r != nil {
             await done()
             dismiss()

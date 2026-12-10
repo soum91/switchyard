@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 21;
+const VERSION = 22;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -1565,8 +1565,13 @@ function uplinks() {
 	let c = cursor();
 	let cfg = [];
 	c.foreach('junction', 'uplink', function(s) {
-		push(cfg, { sec: s['.name'], iface: s.iface, name: s.name, weight: s.weight || 'auto', enabled: s.enabled != '0', managed: s.managed == '1' });
+		push(cfg, { sec: s['.name'], iface: s.iface, name: s.name, weight: s.weight || 'auto', enabled: s.enabled != '0', managed: s.managed == '1', anchor: s.anchor == '1' });
 	});
+	// settings come from the saved config, not the daemon's last status (it lags behind a restart)
+	st.mode = c.get('junction', 'main', 'mode') || 'balance';
+	st.min_signal = num(c.get('junction', 'main', 'min_signal') || '-82');
+	st.auto_switch = c.get('junction', 'main', 'auto_switch') != '0';
+	st.rollback = access('/etc/junction-rollback') ? true : false;
 	st.cfg = cfg;
 	let current = [];
 	for (let p in cfg) {
@@ -1621,15 +1626,11 @@ function uplinkSet(a) {
 				return err('Weight is "auto" or a number.');
 			c.set('junction', a.sec, 'weight', w);
 		}
-		if (a.enabled != null) {
-			c.set('junction', a.sec, 'enabled', a.enabled ? '1' : '0');
-			// a source Junction made has its own Wi-Fi link: switch that with it
-			let iface = c.get('junction', a.sec, 'iface');
-			if (c.get('junction', a.sec, 'managed') == '1' && c.get('wireless', 'jc_' + iface) == 'wifi-iface') {
-				c.set('wireless', 'jc_' + iface, 'disabled', a.enabled ? '0' : '1');
-				c.commit('wireless');
-				bg('sleep 1; wifi reload');
-			}
+		if (a.anchor != null) {
+			// one anchor at a time
+			if (a.anchor)
+				c.foreach('junction', 'uplink', function(s) { if (s['.name'] != a.sec) c.set('junction', s['.name'], 'anchor', '0'); });
+			c.set('junction', a.sec, 'anchor', a.anchor ? '1' : '0');
 		}
 		if (a.name != null && length(a.name))
 			c.set('junction', a.sec, 'name', a.name);
@@ -1637,7 +1638,18 @@ function uplinkSet(a) {
 			// failover order is the order of the sections: move this one to the top
 			c.reorder('junction', a.sec, 1);
 		}
+		if (a.enabled != null && (c.get('junction', a.sec, 'enabled') != '0') != a.enabled) {
+			// turning a source on takes over its radio (the live one is kept as a saved source);
+			// Junction keeps a copy of the old settings and restores it if your Wi-Fi doesn't come back
+			c.commit('junction');
+			let out = sh('/usr/sbin/junction switch ' + shq(a.sec) + ' ' + (a.enabled ? '1' : '0'));
+			let r = null;
+			try { r = json(trim(out)); } catch (e) { r = null; }
+			return r ? r : err('Junction didn\'t answer: ' + trim(out));
+		}
 	}
+	if (a.auto_switch != null)
+		c.set('junction', 'main', 'auto_switch', a.auto_switch ? '1' : '0');
 	c.commit('junction');
 	bg('sleep 1; /etc/init.d/junction restart');
 	return { ok: true };
@@ -1710,7 +1722,7 @@ return {
 		upgrades: { call: wrap((a) => checkUpgrades()) },
 		reboot: { call: wrap((a) => reboot()) },
 		uplinks: { call: wrap((a) => uplinks()) },
-		uplink_set: { args: { on: true, mode: 'mode', min_signal: 0, sec: 'sec', weight: 'weight', enabled: true, name: 'name', first: true }, call: wrap(uplinkSet) },
+		uplink_set: { args: { on: true, mode: 'mode', min_signal: 0, sec: 'sec', weight: 'weight', enabled: true, name: 'name', first: true, anchor: true, auto_switch: true }, call: wrap(uplinkSet) },
 		uplink_add: { args: { radio: 'radio', ssid: 'ssid', key: 'key', name: 'name', enc: 'enc' }, call: wrap(uplinkAdd) },
 		uplink_remove: { args: { iface: 'iface' }, call: wrap(uplinkRemove) },
 		setup: { args: { name: 'name' }, call: wrap(setup) },

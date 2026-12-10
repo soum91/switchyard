@@ -5,6 +5,8 @@
 #   junction status              JSON for the apps and LuCI
 #   junction add RADIO SSID [KEY] [NAME] [ENC]   connect a radio to another source
 #   junction remove IFACE        forget a source (and the Wi-Fi link if Junction made it)
+#   junction switch SEC 1|0      turn a source on (taking over its radio) or off
+#   junction watch               after a change: put the old settings back if local Wi-Fi never returns
 #   junction cleanup             take all routing changes back out
 #
 # How it works: every source keeps its own routing table (100 + n) with a default route through it.
@@ -14,6 +16,13 @@
 # and anything unmarked follows the best source (metric 1 default in the main table).
 # A source is dropped when pings through it fail, its loss gets too high, or its signal stays under
 # the floor; it comes back after it has been good for a few rounds in a row.
+#
+# Several sources per radio: one is live, the rest are saved. When the live one can't connect, the
+# next saved one on that radio takes over (auto_switch). An anchored source is the router's main
+# route whenever it works, isn't dropped for weak signal and is never replaced automatically.
+# Every Junction Wi-Fi change keeps a copy of the old settings. If no Wi-Fi of your own is
+# beaconing on any radio for 150 s after the change, the copy is put back, so a bad source can't
+# lock you out of the router.
 
 . /lib/functions.sh
 
@@ -25,6 +34,9 @@ TBASE=100        # routing table per source: 101, 102, ...
 PSRC=900         # ip rule priority for "from <source address>"
 PMARK=1000       # ip rule priority for "fwmark <n>"
 LANIFS='"br-lan", "br-syguest"'
+RB=/etc/junction-rollback      # settings from before the last Wi-Fi change, until it's confirmed
+RB_WAIT=150
+LOCK=/var/run/junction.lock
 
 log() {
 	echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"
@@ -38,15 +50,17 @@ log() {
 
 N=0
 add_uplink() {
-	local iface name weight en man
+	local iface name weight en man anc
 	config_get iface "$1" iface
 	[ -n "$iface" ] || return 0
 	config_get_bool en "$1" enabled 1
 	config_get name "$1" name "$iface"
 	config_get weight "$1" weight auto
 	config_get_bool man "$1" managed 0
+	config_get_bool anc "$1" anchor 0
 	N=$((N + 1))
-	eval "IF_$N=\$iface; NAME_$N=\$name; WCFG_$N=\$weight; EN_$N=\$en; SEC_$N=\$1; MAN_$N=\$man"
+	eval "IF_$N=\$iface; NAME_$N=\$name; WCFG_$N=\$weight; EN_$N=\$en; SEC_$N=\$1; MAN_$N=\$man; ANC_$N=\$anc"
+	eval "RAD_$N=\$(radio_of \"\$iface\")"
 }
 
 load_cfg() {
@@ -58,6 +72,7 @@ load_cfg() {
 	config_get MIN_SIGNAL main min_signal -82
 	config_get MAX_LOSS main max_loss 30
 	config_get TARGETS main target '1.1.1.1 8.8.8.8 9.9.9.9'
+	config_get_bool AUTO_SWITCH main auto_switch 1
 	config_foreach add_uplink uplink
 }
 
@@ -117,7 +132,7 @@ loss_of() {   # history string of 1/0 -> percent lost
 # one round: look at every source and decide which are usable
 
 check() {
-	local i iface en h ok fails oks low st loss reason w man ds seen now lim
+	local i iface en h ok fails oks low st loss reason w man ds seen now lim anc rad
 	ROUND=$((ROUND + 1))
 	i=1
 	while [ "$i" -le "$N" ]; do
@@ -135,9 +150,15 @@ check() {
 				# A source that never connected is given 90 s. One that worked before is given
 				# 10 minutes to come back, so a short drop upstream doesn't switch it off.
 				lim=$GIVEUP; [ "$seen" = 1 ] && lim=$GIVEUP_SEEN
-				if [ $((now - ds)) -ge "$lim" ]; then
+				eval "anc=\$ANC_$i"
+				# An anchor stays put. It's only switched off if it has been down 10 minutes and no
+				# Wi-Fi of yours is up on any radio, so you can still reach the router.
+				[ "$anc" = 1 ] && lim=$GIVEUP_SEEN
+				if [ $((now - ds)) -ge "$lim" ] && { [ "$anc" != 1 ] || [ "$(ap_count)" = 0 ]; }; then
 					giveup "$i"
 					en=0; reason="couldn't connect, turned off"
+				elif [ "$anc" = 1 ] && [ $((now - ds)) -ge "$lim" ]; then
+					reason="anchored, waiting for it ($((now - ds)) s)"
 				else
 					reason="connecting ($((now - ds)) s)"
 				fi
@@ -148,7 +169,8 @@ check() {
 			probe "$IP"
 			h=$(echo "$h$OK" | sed 's/.*\(..........\)$/\1/')
 			if [ "$OK" = 1 ]; then oks=$((oks + 1)); fails=0; else fails=$((fails + 1)); oks=0; fi
-			if [ -n "$SIG" ] && [ "$SIG" -lt "$MIN_SIGNAL" ]; then low=$((low + 1)); else low=0; fi
+			eval "anc=\$ANC_$i"
+			if [ "$anc" != 1 ] && [ -n "$SIG" ] && [ "$SIG" -lt "$MIN_SIGNAL" ]; then low=$((low + 1)); else low=0; fi
 			loss=$(loss_of "$h")
 			if [ "$st" = 1 ]; then
 				if [ "$fails" -ge 3 ]; then st=0; reason="no internet"
@@ -170,6 +192,10 @@ check() {
 		if [ "$prev" != "$st" ] && [ "$prev" != "?" ]; then
 			eval "nm=\$NAME_$i"
 			if [ "$st" = 1 ]; then log "$nm is back"; else log "$nm dropped: ${reason:-down}"; fi
+		fi
+		if [ "$st" = 1 ]; then
+			eval "rad=\$RAD_$i"
+			[ -z "$rad" ] || rm -f "$RUNDIR/tried.$rad"
 		fi
 		[ "$st" = 1 ] || eval "R_$i=\$reason"
 		[ "$st" = 1 ] && eval "R_$i="
@@ -200,15 +226,40 @@ GIVEUP_SEEN=600
 # A radio that's trying to join a network it can't reach keeps its own Wi-Fi down while it waits,
 # so a source Junction added that hasn't connected in 90 s is switched off (the app can turn it on again).
 giveup() {
-	local i=$1 iface sec ssid
-	eval "iface=\$IF_$i; sec=\$SEC_$i"
+	local i=$1 iface sec ssid rad cand cname
+	eval "iface=\$IF_$i; sec=\$SEC_$i; rad=\$RAD_$i"
 	ssid=$(uci -q get "wireless.jc_$iface.ssid")
-	uci -q set "wireless.jc_$iface.disabled=1"
-	uci -q set "junction.$sec.enabled=0"
-	uci -q commit wireless
-	uci -q commit junction
-	log "couldn't connect to ${ssid:-$iface} (wrong password, out of range, or not on that radio's band); turned it off so your own Wi-Fi on that radio comes back"
-	( wifi reload ) >/dev/null 2>&1 </dev/null &
+	[ -n "$ssid" ] || ssid=$iface
+	mkdir -p "$RUNDIR"
+	cand=
+	if [ "$AUTO_SWITCH" = 1 ] && [ -n "$rad" ]; then
+		echo "$sec" >> "$RUNDIR/tried.$rad"
+		cand=$(standby_for "$rad" "$RUNDIR/tried.$rad")
+	fi
+	(
+		flock -w 10 9 || exit 1
+		rb_begin
+		deactivate "$sec"
+		rc=0
+		if [ -n "$cand" ]; then
+			echo "$cand" >> "$RUNDIR/tried.$rad"
+			activate "$cand" || rc=3
+		fi
+		uci -q commit wireless
+		uci -q commit junction
+		exit "$rc"
+	) 9>"$LOCK"
+	[ "$?" = 0 ] || cand=
+	if [ -n "$cand" ]; then
+		cname=$(uci -q get "junction.$cand.name")
+		log "couldn't connect to $ssid; switching $rad to the saved source ${cname:-$cand}"
+		( wifi reload; sleep 3; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+	else
+		rm -f "$RUNDIR/tried.$rad"
+		log "couldn't connect to $ssid (wrong password, out of range, or not on that radio's band); turned it off so your own Wi-Fi on that radio comes back"
+		( wifi reload ) >/dev/null 2>&1 </dev/null &
+	fi
+	start_watch
 }
 
 # Each source's own table, so pings from its address (and its marked connections) always leave
@@ -233,7 +284,7 @@ ensure_table() {
 
 APPLIED=
 apply() {
-	local i st w total sig best bestw healthy map lo hi share dev gw
+	local i st w total sig best bestw healthy map lo hi share dev gw anc
 	total=0; healthy=0; best=0; bestw=0
 	i=1
 	while [ "$i" -le "$N" ]; do
@@ -290,6 +341,13 @@ apply() {
 			i=$((i + 1))
 		done
 	fi
+	# a working anchor is always the router's main route
+	i=1
+	while [ "$i" -le "$N" ]; do
+		eval "st=\$ST_$i; anc=\$ANC_$i"
+		if [ "$st" = 1 ] && [ "$anc" = 1 ]; then best=$i; break; fi
+		i=$((i + 1))
+	done
 	ACTIVE=$best
 	if [ "$best" != 0 ]; then eval "sig=\"\$sig|\$best|\$GW_$best|\$DEV_$best\""; fi
 
@@ -350,7 +408,7 @@ write_status() {
 		eval "out=\"\$out,\\\"up\\\":\${UP_$i:-0},\\\"healthy\\\":\$( [ \"\$ST_$i\" = 1 ] && echo true || echo false)\""
 		eval "out=\"\$out,\\\"dev\\\":\$(jstr \"\$DEV_$i\"),\\\"ip\\\":\$(jstr \"\$IP_$i\"),\\\"gw\\\":\$(jstr \"\$GW_$i\"),\\\"ssid\\\":\$(jstr \"\$SSID_$i\")\""
 		eval "out=\"\$out,\\\"signal\\\":\$(jnum \"\$SIG_$i\"),\\\"rate\\\":\$(jnum \"\$RATE_$i\"),\\\"rtt\\\":\$(jnum \"\$RTT_$i\"),\\\"loss\\\":\$(loss_of \"\$H_$i\")\""
-		eval "out=\"\$out,\\\"weight\\\":\$(jstr \"\$WCFG_$i\"),\\\"share\\\":\${SHARE_$i:-0},\\\"reason\\\":\$(jstr \"\$R_$i\")}\""
+		eval "out=\"\$out,\\\"weight\\\":\$(jstr \"\$WCFG_$i\"),\\\"anchor\\\":\$( [ \"\$ANC_$i\" = 1 ] && echo true || echo false),\\\"share\\\":\${SHARE_$i:-0},\\\"reason\\\":\$(jstr \"\$R_$i\")}\""
 		i=$((i + 1))
 	done
 	echo "$out],\"log\":$(wc -l < "$LOG" 2>/dev/null || echo 0)}" > "$STATUS.tmp"
@@ -424,6 +482,170 @@ run() {
 # ---------------------------------------------------------------------------------------------
 # adding and removing sources
 
+# ---------------------------------------------------------------------------------------------
+# sources, radios and saved settings
+
+wifi_ifaces() { uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-iface$/\1/p"; }
+
+sta_of() {   # network interface -> the Wi-Fi station section that carries it
+	local s
+	for s in $(wifi_ifaces); do
+		[ "$(uci -q get "wireless.$s.network")" = "$1" ] && [ "$(uci -q get "wireless.$s.mode")" = sta ] && { echo "$s"; return 0; }
+	done
+	return 1
+}
+
+radio_of() { local w; w=$(sta_of "$1") && uci -q get "wireless.$w.device"; }
+
+sec_of() {   # network interface -> junction uplink section
+	local s
+	for s in $(uci -q show junction | sed -n 's/^junction\.\([^.=]*\)=uplink$/\1/p'); do
+		[ "$(uci -q get "junction.$s.iface")" = "$1" ] && { echo "$s"; return 0; }
+	done
+	return 1
+}
+
+# how many of your own access points are beaconing right now
+ap_count() {
+	local o n=0
+	for o in $(ubus -t 2 list 'hostapd.*' 2>/dev/null); do
+		[ "$(ubus -t 2 call "$o" get_status 2>/dev/null | jsonfilter -e '@.status' 2>/dev/null)" = ENABLED ] && n=$((n + 1))
+	done
+	echo "$n"
+}
+
+# a saved (switched off) source on radio $1 that isn't listed in file $2
+standby_for() {
+	local s iface w
+	for s in $(uci -q show junction | sed -n 's/^junction\.\([^.=]*\)=uplink$/\1/p'); do
+		[ "$(uci -q get "junction.$s.enabled")" = 0 ] || continue
+		grep -qx "$s" "$2" 2>/dev/null && continue
+		iface=$(uci -q get "junction.$s.iface")
+		w=$(sta_of "$iface") || continue
+		[ "$(uci -q get "wireless.$w.device")" = "$1" ] && { echo "$s"; return 0; }
+	done
+	return 1
+}
+
+# Turn source $1 on. Any other live station on its radio is switched off and kept as a saved source,
+# unless it's anchored. Changes are staged, not committed. Sets ERR and returns 1 on refusal.
+activate() {
+	local sec=$1 iface w rad s oi os
+	iface=$(uci -q get "junction.$sec.iface")
+	w=$(sta_of "$iface")
+	if [ -n "$w" ]; then
+		rad=$(uci -q get "wireless.$w.device")
+		for s in $(wifi_ifaces); do
+			[ "$s" != "$w" ] && [ "$(uci -q get "wireless.$s.device")" = "$rad" ] && [ "$(uci -q get "wireless.$s.mode")" = sta ] && [ "$(uci -q get "wireless.$s.disabled")" != 1 ] || continue
+			oi=$(uci -q get "wireless.$s.network"); os=$(sec_of "$oi")
+			if [ -n "$os" ] && [ "$(uci -q get "junction.$os.anchor")" = 1 ]; then
+				ERR="$(uci -q get "junction.$os.name") is anchored on that radio. Un-anchor it first."
+				return 1
+			fi
+		done
+		for s in $(wifi_ifaces); do
+			[ "$s" != "$w" ] && [ "$(uci -q get "wireless.$s.device")" = "$rad" ] && [ "$(uci -q get "wireless.$s.mode")" = sta ] && [ "$(uci -q get "wireless.$s.disabled")" != 1 ] || continue
+			uci set "wireless.$s.disabled=1"
+			oi=$(uci -q get "wireless.$s.network"); os=$(sec_of "$oi")
+			[ -z "$os" ] || uci set "junction.$os.enabled=0"
+			REPLACED=$(uci -q get "wireless.$s.ssid")
+		done
+		uci set "wireless.$w.disabled=0"
+	fi
+	uci set "junction.$sec.enabled=1"
+}
+
+deactivate() {
+	local w
+	w=$(sta_of "$(uci -q get "junction.$1.iface")") && uci set "wireless.$w.disabled=1"
+	uci set "junction.$1.enabled=0"
+}
+
+aps_configured() {
+	local s r
+	for s in $(wifi_ifaces); do
+		[ "$(uci -q get "wireless.$s.mode")" = ap ] && [ "$(uci -q get "wireless.$s.disabled")" != 1 ] || continue
+		r=$(uci -q get "wireless.$s.device")
+		[ "$(uci -q get "wireless.$r.disabled")" != 1 ] && return 0
+	done
+	return 1
+}
+
+uptime_s() { cut -d. -f1 /proc/uptime; }
+
+# Keep the settings from before a change. Only a state that had working Wi-Fi of its own is kept,
+# and an older copy wins: several changes in a row roll back to the last good state.
+rb_begin() {
+	[ -d "$RB" ] && return 0
+	aps_configured || return 0
+	[ "$(ap_count)" -gt 0 ] || return 0
+	mkdir -p "$RB.new" || return 0
+	for f in wireless network firewall junction; do cp "/etc/config/$f" "$RB.new/$f" 2>/dev/null; done
+	uptime_s > "$RB.new/at"
+	mv "$RB.new" "$RB"
+}
+
+start_watch() {
+	[ -d "$RB" ] || return 0
+	( trap '' HUP; exec /usr/sbin/junction watch ) </dev/null >/dev/null 2>&1 &
+}
+
+watch_change() {
+	local good=0 at pid
+	pid=$(cat /var/run/junction-watch.pid 2>/dev/null)
+	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && return 0
+	echo $$ > /var/run/junction-watch.pid
+	sleep 20
+	while [ -d "$RB" ]; do
+		if [ "$(ap_count)" -gt 0 ]; then
+			good=$((good + 1))
+			if [ "$good" -ge 3 ]; then
+				rm -rf "$RB"
+				rm -f /var/run/junction-watch.pid
+				return 0
+			fi
+		else
+			good=0
+		fi
+		at=$(cat "$RB/at" 2>/dev/null); at=${at:-0}
+		[ $(( $(uptime_s) - at )) -ge "$RB_WAIT" ] && break
+		sleep 5
+	done
+	if [ -d "$RB" ]; then
+		for f in wireless network firewall junction; do [ -f "$RB/$f" ] && cp "$RB/$f" "/etc/config/$f"; done
+		rm -rf "$RB"
+		log "none of your own Wi-Fi came back within $RB_WAIT s of a source change; put the previous settings back"
+		/etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload
+		sleep 5
+		/etc/init.d/junction restart
+	fi
+	rm -f /var/run/junction-watch.pid
+}
+
+# junction switch SEC 1|0
+switch() {
+	local sec=$1 on=$2 name
+	[ "$(uci -q get "junction.$sec")" = uplink ] || { echo '{"error":"No such source."}'; return 1; }
+	name=$(uci -q get "junction.$sec.name")
+	ERR=; REPLACED=
+	(
+		flock -w 10 9 || { echo '{"error":"Another change is still being applied. Try again in a moment."}'; exit 1; }
+		rb_begin
+		if [ "$on" = 1 ]; then
+			activate "$sec" || { uci -q revert wireless; uci -q revert junction; printf '{"error":%s}\n' "$(jstr "$ERR")"; exit 1; }
+		else
+			deactivate "$sec"
+		fi
+		uci commit wireless; uci commit junction
+		if [ -n "$REPLACED" ]; then log "switched to ${name:-$sec}; $REPLACED is saved for later"
+		else log "turned ${name:-$sec} $([ "$on" = 1 ] && echo on || echo off)"; fi
+		printf '{"ok":true,"replaced":%s}\n' "$(jstr "$REPLACED")"
+	) 9>"$LOCK" || return 1
+	rm -f "$RUNDIR"/tried.* 2>/dev/null
+	( sleep 1; wifi reload; sleep 3; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+	start_watch
+}
+
 radio_busy() {   # prints the SSID of an existing upstream link on that radio
 	local s dev mode dis
 	for s in $(uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-iface$/\1/p"); do
@@ -448,10 +670,7 @@ add() {
 	local radio=$1 ssid=$2 key=$3 name=$4 enc=$5 n iface sec zone busy
 	[ -n "$radio" ] && [ -n "$ssid" ] || { echo '{"error":"Pick a radio and a network."}'; return 1; }
 	[ "$(uci -q get "wireless.$radio")" = wifi-device ] || { echo '{"error":"No such radio."}'; return 1; }
-	if busy=$(radio_busy "$radio"); then
-		printf '{"error":"%s already connects to %s. Each radio can hold one source; remove that one first or use the other radio."}\n' "$radio" "$busy"
-		return 1
-	fi
+	busy=$(radio_busy "$radio")
 	n=2
 	while [ -n "$(uci -q get "network.wwan$n")" ]; do n=$((n + 1)); done
 	iface=wwan$n
@@ -469,15 +688,27 @@ add() {
 	uci set "wireless.jc_$iface.ssid=$ssid"
 	uci set "wireless.jc_$iface.encryption=$enc"
 	[ -n "$key" ] && uci set "wireless.jc_$iface.key=$key"
+	# a radio that already has a live source keeps it; this one is saved for later
+	[ -n "$busy" ] && uci set "wireless.jc_$iface.disabled=1"
 	zone=$(wan_zone)
 	[ -n "$zone" ] && uci add_list "firewall.$zone.network=$iface"
 	sec=$(uci add junction uplink)
 	uci set "junction.$sec.iface=$iface"
 	uci set "junction.$sec.name=$name"
 	uci set "junction.$sec.managed=1"
+	if [ -n "$busy" ]; then
+		uci set "junction.$sec.enabled=0"
+		uci commit network; uci commit wireless; uci commit firewall; uci commit junction
+		log "saved $name on $radio ($iface) for later; $busy stays live"
+		( sleep 1; /etc/init.d/network reload; /etc/init.d/firewall reload; sleep 2; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+		printf '{"ok":true,"iface":"%s","saved":true,"live":%s}\n' "$iface" "$(jstr "$busy")"
+		return 0
+	fi
+	rb_begin
 	uci commit network; uci commit wireless; uci commit firewall; uci commit junction
 	log "added $name on $radio ($iface)"
 	( sleep 1; /etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload; sleep 2; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+	start_watch
 	printf '{"ok":true,"iface":"%s"}\n' "$iface"
 }
 
@@ -491,6 +722,7 @@ remove() {
 	done
 	[ -n "$found" ] || { echo '{"error":"That source isn'"'"'t in Junction."}'; return 1; }
 	if [ "$managed" = 1 ]; then
+		rb_begin
 		uci -q delete "wireless.jc_$iface"
 		uci -q delete "network.$iface"
 		zone=$(wan_zone)
@@ -500,6 +732,7 @@ remove() {
 	uci commit junction
 	log "removed $iface"
 	( sleep 1; [ "$managed" = 1 ] && { /etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload; }; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+	[ "$managed" = 1 ] && start_watch
 	echo '{"ok":true}'
 }
 
@@ -510,7 +743,9 @@ case "$1" in
 	status) cat "$STATUS" 2>/dev/null || echo '{"enabled":0,"uplinks":[]}' ;;
 	add) shift; add "$@" ;;
 	remove) remove "$2" ;;
+	switch) switch "$2" "$3" ;;
+	watch) watch_change ;;
 	cleanup) cleanup ;;
 	check) [ -f "$PIDFILE" ] && kill -USR1 "$(cat "$PIDFILE")" 2>/dev/null ;;
-	*) echo "usage: junction run|status|add RADIO SSID [KEY] [NAME] [ENC]|remove IFACE|cleanup" >&2; exit 1 ;;
+	*) echo "usage: junction run|status|add RADIO SSID [KEY] [NAME] [ENC]|remove IFACE|switch SEC 1|0|watch|cleanup" >&2; exit 1 ;;
 esac

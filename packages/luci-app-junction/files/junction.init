@@ -4,6 +4,11 @@ START=99
 USE_PROCD=1
 
 start_service() {
+	# a source change that wasn't confirmed before a reboot: keep watching it
+	if [ -d /etc/junction-rollback ]; then
+		cut -d. -f1 /proc/uptime > /etc/junction-rollback/at
+		( trap '' HUP; exec /usr/sbin/junction watch ) </dev/null >/dev/null 2>&1 &
+	fi
 	config_load junction
 	config_get_bool enabled main enabled 1
 	if [ "$enabled" != 1 ]; then
