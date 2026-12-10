@@ -29,17 +29,12 @@ final class UbusClient {
         self.host = host.trimmingCharacters(in: .whitespacesAndNewlines)
         self.user = user
         self.pass = pass
-        // Keep local router requests on Wi-Fi when iOS prefers cellular for
-        // internet. A separate session also avoids shared pooled connections
-        // surviving a radio handover. Do not retry mutations automatically.
+        // A separate session avoids pooled connections surviving a radio handover.
+        // Cellular stays allowed: away from home the router's LAN address is reached
+        // through Tailscale (a VPN over cellular), and iOS refuses that path when
+        // cellular is disallowed. A LAN address still routes over Wi-Fi at home.
+        // Do not retry mutations automatically.
         let config = URLSessionConfiguration.ephemeral
-        let address = self.host.split(separator: ":").first.map(String.init) ?? self.host
-        let octets = address.split(separator: ".").compactMap { Int($0) }
-        let local = address.hasSuffix(".local") || (octets.count == 4 &&
-            (octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) ||
-             (octets[0] == 172 && (16...31).contains(octets[1])) ||
-             (octets[0] == 169 && octets[1] == 254)))
-        config.allowsCellularAccess = !local
         config.waitsForConnectivity = true
         config.timeoutIntervalForResource = 20
         session = URLSession(configuration: config)
