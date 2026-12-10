@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.43",
+          "buildVersion": "43",
+          "date": "2026-12-10T02:16:05Z",
+          "localizedDescription": "- Keep cancelled ASUS dashboard refreshes from reporting the router offline (a53ba2c)\n- docs: record factual changes for lightsout-build-21 [skip ci] (91aad34)\n- docs: record factual changes for junction-build-21 [skip ci] (d4a704a)\n- Persist Junction source deletions and allow edits during recovery observation (1fa7e6f)\n- docs: record factual changes for junction-build-20 [skip ci] (89d8956)\n- docs: record factual changes for build-42 [skip ci] (57d05ad)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-43/Switchyard-1.0.43-build-43.ipa",
+          "size": 1648760,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.42",
           "buildVersion": "42",
           "date": "2026-12-09T03:41:00Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-17/Switchyard-1.0.0-build-17.ipa",
           "size": 867617,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.16",
-          "buildVersion": "16",
-          "date": "2026-11-10T07:05:18Z",
-          "localizedDescription": "- TP-Link: account name field at setup (TL-WR1502X signs in with name + password) (f09502d)\n- docs: record factual changes for build-15 [skip ci] (a708f50)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-16/Switchyard-1.0.0-build-16.ipa",
-          "size": 863677,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.42",
-      "versionDate": "2026-12-09T03:41:00Z",
-      "versionDescription": "- Restore local router source controls and inactive profile removal (32b21c6)\n- Fix recovery on stock OpenWrt without optional timeout utility (7e59cb8)\n- Bound SDK downloads and allow recovery source installation (4b0ac69)\n- Add independent per-radio recovery and guard Junction wireless changes (efbbc65)\n- docs: record factual changes for build-41 [skip ci] (c17fd94)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-42/Switchyard-1.0.42-build-42.ipa",
-      "size": 1647391,
+      "version": "1.0.43",
+      "versionDate": "2026-12-10T02:16:05Z",
+      "versionDescription": "- Keep cancelled ASUS dashboard refreshes from reporting the router offline (a53ba2c)\n- docs: record factual changes for lightsout-build-21 [skip ci] (91aad34)\n- docs: record factual changes for junction-build-21 [skip ci] (d4a704a)\n- Persist Junction source deletions and allow edits during recovery observation (1fa7e6f)\n- docs: record factual changes for junction-build-20 [skip ci] (89d8956)\n- docs: record factual changes for build-42 [skip ci] (57d05ad)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-43/Switchyard-1.0.43-build-43.ipa",
+      "size": 1648760,
       "appPermissions": {}
     }
   ],
