@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.44",
+          "buildVersion": "44",
+          "date": "2026-12-10T02:36:18Z",
+          "localizedDescription": "- Add interactive local and Tailscale SSH terminals with host key verification (861f7b1)\n- docs: record factual changes for build-43 [skip ci] (2a8795a)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-44/Switchyard-1.0.44-build-44.ipa",
+          "size": 5940579,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.43",
           "buildVersion": "43",
           "date": "2026-12-10T02:16:05Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-18/Switchyard-1.0.0-build-18.ipa",
           "size": 895386,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.17",
-          "buildVersion": "17",
-          "date": "2026-11-10T07:29:22Z",
-          "localizedDescription": "- TP-Link: show why the dashboard is empty; fix squished loading screen (94428b6)\n- docs: record factual changes for build-16 [skip ci] (1ce4e7c)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-17/Switchyard-1.0.0-build-17.ipa",
-          "size": 867617,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.43",
-      "versionDate": "2026-12-10T02:16:05Z",
-      "versionDescription": "- Keep cancelled ASUS dashboard refreshes from reporting the router offline (a53ba2c)\n- docs: record factual changes for lightsout-build-21 [skip ci] (91aad34)\n- docs: record factual changes for junction-build-21 [skip ci] (d4a704a)\n- Persist Junction source deletions and allow edits during recovery observation (1fa7e6f)\n- docs: record factual changes for junction-build-20 [skip ci] (89d8956)\n- docs: record factual changes for build-42 [skip ci] (57d05ad)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-43/Switchyard-1.0.43-build-43.ipa",
-      "size": 1648760,
+      "version": "1.0.44",
+      "versionDate": "2026-12-10T02:36:18Z",
+      "versionDescription": "- Add interactive local and Tailscale SSH terminals with host key verification (861f7b1)\n- docs: record factual changes for build-43 [skip ci] (2a8795a)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-44/Switchyard-1.0.44-build-44.ipa",
+      "size": 5940579,
       "appPermissions": {}
     }
   ],
