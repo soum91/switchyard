@@ -1,5 +1,15 @@
 # Changelog
 
+## [junction-build-22] - 2026-12-10
+
+## Verified changes since junction-build-21
+
+- Junction: roll back to the pre-rewrite version and remove the Wi-Fi recovery watchdog ([`cc320e84`](https://github.com/soum91/switchyard/commit/cc320e84c9e42151aa3e1ee95605eaa022cd0e92); `.github/workflows/packages.yml`, `Switchyard/Router/RouterSources.swift`, `packages/luci-app-junction/Makefile`, and 15 more)
+- Add interactive local and Tailscale SSH terminals with host key verification ([`861f7b1d`](https://github.com/soum91/switchyard/commit/861f7b1d7e9dd6b68c1b5ce7a21154f94e328e4f); `Switchyard/App/SwitchyardApp.swift`, `Switchyard/Router/RouterTerminals.swift`, `project.yml`)
+- Keep cancelled ASUS dashboard refreshes from reporting the router offline ([`a53ba2c9`](https://github.com/soum91/switchyard/commit/a53ba2c93d686d4cca9b3d844a356dba8f083fbc); `Switchyard/Router/RouterModel.swift`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/junction-build-21...junction-build-22)
+
 ## [build-44] - 2026-12-10
 
 ## Verified changes since build-43
