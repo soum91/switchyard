@@ -57,6 +57,8 @@ struct SwitchyardApp: App {
                     .tabItem { Label("ASUS", systemImage: "wifi.router") }
                 NavigationStack { TPLinkTab() }
                     .tabItem { Label("TP-Link", systemImage: "antenna.radiowaves.left.and.right") }
+                NavigationStack { RouterTerminals(localHost: store.asusCreds?.host ?? "192.168.1.1") }
+                    .tabItem { Label("Terminal", systemImage: "terminal") }
                 NavigationStack {
                     Form {
                         Section("About Switchyard") {
