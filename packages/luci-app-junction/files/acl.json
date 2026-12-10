@@ -2,35 +2,14 @@
 	"luci-app-junction": {
 		"description": "Junction (several internet sources)",
 		"read": {
-			"uci": [
-				"junction",
-				"network",
-				"wireless"
-			],
+			"uci": [ "junction", "network", "wireless" ],
 			"file": {
-				"/usr/sbin/junction status": [
-					"exec"
-				],
-				"/tmp/junction.log": [
-					"read"
-				],
-				"/usr/sbin/junction-recovery status": [
-					"exec"
-				],
-				"/usr/share/junction/version": [
-					"read"
-				]
+				"/usr/sbin/junction status": [ "exec" ],
+				"/tmp/junction.log": [ "read" ]
 			}
 		},
 		"write": {
-			"uci": [
-				"junction"
-			],
-			"file": {
-				"/usr/sbin/junction-recovery rescue *": [
-					"exec"
-				]
-			}
+			"uci": [ "junction" ]
 		}
 	}
 }

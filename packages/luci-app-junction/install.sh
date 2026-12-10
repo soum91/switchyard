@@ -2,60 +2,51 @@
 # Installs Junction (several internet sources at once + LuCI page). Run on the router:
 #   wget -qO- https://raw.githubusercontent.com/soum91/switchyard/main/packages/luci-app-junction/install.sh | sh
 REPO=soum91/switchyard
+cleanup_recovery() {
+	# Junction 1.1.x shipped a separate Wi-Fi "recovery" watchdog that paused upstream links and
+	# switched Junction off. 1.2 removes it; take out whatever it left behind.
+	if [ -x /etc/init.d/junction-recovery ]; then
+		/etc/init.d/junction-recovery stop 2>/dev/null
+		/etc/init.d/junction-recovery disable 2>/dev/null
+	fi
+	for p in $(ps w | grep '[j]unction-recovery' | awk '{print $1}'); do kill "$p" 2>/dev/null; done
+	rm -f /etc/init.d/junction-recovery /etc/rc.d/*junction-recovery /usr/sbin/junction-recovery
+	rm -rf /etc/junction-recovery /var/run/junction-recovery
+	for o in recovery_enabled rotation_mode speed_min speed_interval; do uci -q delete "junction.main.$o"; done
+	uci -q commit junction
+}
 RAW="https://raw.githubusercontent.com/$REPO/main/packages/luci-app-junction/files"
 say() { echo "junction: $*"; }
 
-# Never select a pre-recovery 1.0 APK while a 1.1.3 package is still building.
-# JUNCTION_SOURCE_ONLY=1 installs the tested source files directly.
-url=
-if [ "${JUNCTION_SOURCE_ONLY:-0}" != 1 ]; then
-	url=$(wget -qO- "https://api.github.com/repos/$REPO/releases?per_page=40" 2>/dev/null \
-		| jsonfilter -e '@[*].assets[*].browser_download_url' 2>/dev/null | grep 'luci-app-junction-1\.1\.3-.*\.apk$' | head -n 1)
-fi
+url=$(wget -qO- "https://api.github.com/repos/$REPO/releases?per_page=40" 2>/dev/null \
+	| jsonfilter -e '@[*].assets[*].browser_download_url' 2>/dev/null | grep 'luci-app-junction-1\.[2-9].*\.apk$' | head -n 1)
 
 if [ -n "$url" ] && command -v apk >/dev/null 2>&1 && wget -qO /tmp/luci-app-junction.apk "$url"; then
 	say "installing ${url##*/}"
 	if apk add --allow-untrusted /tmp/luci-app-junction.apk; then
 		rm -f /tmp/luci-app-junction.apk
+		cleanup_recovery
+		/etc/init.d/junction enable 2>/dev/null; /etc/init.d/junction restart 2>/dev/null
 		say "done. LuCI: Network > Junction. Shell: junction status"
 		exit 0
 	fi
 	say "the package didn't install, copying the files instead"
 fi
 
-# No package: stage every required file before replacing the live installation.
+# No package (or no apk): put the same files in place by hand.
 set -e
-stage=$(mktemp -d /tmp/junction-install.XXXXXX)
-trap 'rm -rf "$stage"' EXIT
-for f in junction.sh junction.init junction-recovery.sh junction-recovery.init junction.hotplug junction.js menu.json acl.json junction.defaults junction.config; do
-	wget -qO "$stage/$f" "$RAW/$f"
-	test -s "$stage/$f"
-done
-sh -n "$stage/junction.sh"
-sh -n "$stage/junction-recovery.sh"
-mkdir -p /www/luci-static/resources/view /usr/share/luci/menu.d /usr/share/rpcd/acl.d /etc/hotplug.d/iface /usr/share/junction
-[ -f /etc/config/junction ] || cp "$stage/junction.config" /etc/config/junction
-for f in junction junction-recovery; do
-	cp "$stage/$f.sh" "/usr/sbin/$f"
-	cp "$stage/$f.init" "/etc/init.d/$f"
-	chmod 755 "/usr/sbin/$f" "/etc/init.d/$f"
-done
-printf '1.1.3-source\n' > /usr/share/junction/version
-cp "$stage/junction.hotplug" /etc/hotplug.d/iface/95-junction
-cp "$stage/junction.js" /www/luci-static/resources/view/junction.js
-cp "$stage/menu.json" /usr/share/luci/menu.d/luci-app-junction.json
-cp "$stage/acl.json" /usr/share/rpcd/acl.d/luci-app-junction.json
-sh "$stage/junction.defaults"
+get() { wget -qO "$2" "$RAW/$1"; }
+mkdir -p /www/luci-static/resources/view /usr/share/luci/menu.d /usr/share/rpcd/acl.d /etc/hotplug.d/iface
+[ -f /etc/config/junction ] || get junction.config /etc/config/junction
+get junction.sh /usr/sbin/junction && chmod 755 /usr/sbin/junction
+get junction.init /etc/init.d/junction && chmod 755 /etc/init.d/junction
+get junction.hotplug /etc/hotplug.d/iface/95-junction
+get junction.js /www/luci-static/resources/view/junction.js
+get menu.json /usr/share/luci/menu.d/luci-app-junction.json
+get acl.json /usr/share/rpcd/acl.d/luci-app-junction.json
+get junction.defaults /tmp/junction.defaults && sh /tmp/junction.defaults && rm -f /tmp/junction.defaults
+cleanup_recovery
 rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null
 /etc/init.d/rpcd reload
-# File copies alone do not establish that automatic recovery is running.
-ready=0
-for n in 1 2 3 4 5; do
-	status=$(/usr/sbin/junction-recovery status)
-	if [ "$(printf '%s' "$status" | jsonfilter -e '@.running')" = true ]; then ready=1; break; fi
-	sleep 2
-done
-[ "$ready" = 1 ] || { say "files installed, but recovery did not start; check logread -e junction-recovery"; exit 1; }
-say "files installed; recovery service is running. AP snapshots need 15 seconds of stable health."
-printf '%s\n' "$status"
-say "LuCI: Network > Junction. Shell: junction-recovery status"
+/etc/init.d/junction enable 2>/dev/null; /etc/init.d/junction restart 2>/dev/null
+say "done (files copied). LuCI: Network > Junction. Shell: junction status"

@@ -1,6 +1,6 @@
 #!/bin/sh
 # First install: every upstream interface that exists becomes a source.
-if [ "$(uci -q get junction.main.sources_initialized)" != 1 ] && ! uci -q show junction | grep -q '=uplink'; then
+if ! uci -q show junction | grep -q '=uplink'; then
 	for i in $(uci -q show network | sed -n 's/^network\.\([^.=]*\)=interface$/\1/p'); do
 		case "$i" in
 			wan|wwan|wwan[0-9]*) ;;
@@ -21,17 +21,18 @@ if [ "$(uci -q get junction.main.sources_initialized)" != 1 ] && ! uci -q show j
 		uci set "junction.$sec.iface=$i"
 		uci set "junction.$sec.name=$name"
 	done
+	uci commit junction
 fi
-if [ "$(uci -q get junction.main.sources_initialized)" != 1 ]; then
-	uci set junction.main.sources_initialized=1 && uci commit junction || exit 1
-fi
-# Installation must not alter unrelated WireGuard or wireless configuration.
-/etc/init.d/junction-recovery enable
-/etc/init.d/junction-recovery start
+# WARP (a WireGuard default route) would pull everything back into one tunnel over one source.
+for i in $(uci -q show network | sed -n 's/^network\.\([^.=]*\)\.proto=.wireguard.$/\1/p'); do
+	if [ "$(uci -q get "network.$i.auto")" != 0 ]; then
+		uci set "network.$i.auto=0"
+		uci commit network
+		ifdown "$i" 2>/dev/null
+		ip route del default dev "$i" 2>/dev/null
+		echo "$(date '+%Y-%m-%d %H:%M:%S') turned off $i (WARP) so traffic can use every source" >> /tmp/junction.log
+	fi
+done
 /etc/init.d/junction enable
-if /etc/init.d/junction running >/dev/null 2>&1; then
-	/etc/init.d/junction restart
-else
-	/etc/init.d/junction start
-fi
+/etc/init.d/junction restart
 exit 0

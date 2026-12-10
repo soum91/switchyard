@@ -51,30 +51,12 @@ jobs:
             echo "No changes in $PKG, skipping."
           fi
 
-      - name: Test Junction rotation
+      - name: Check Junction scripts
         if: steps.changed.outputs.go == '1' && matrix.short == 'junction'
         run: |
           sh -n packages/luci-app-junction/files/junction.sh
-          sh scripts/test_junction_rotation.sh
-          sh -n packages/luci-app-junction/files/junction-recovery.sh
-          python3 packages/luci-app-junction/tests/test_recovery.py
-          python3 packages/luci-app-junction/tests/test_installer.py
+          sh -n packages/luci-app-junction/install.sh
           python3 scripts/check_version_ui.py
-
-      - name: Check out the UCI CLI shipped by OpenWrt 25.12.5
-        if: steps.changed.outputs.go == '1' && matrix.short == 'junction'
-        uses: actions/checkout@v4
-        with:
-          repository: openwrt/uci
-          ref: 66127cd76c5d0bd46d5a90302cc6110f53a4e2f8
-          path: .uci-test-src
-          persist-credentials: false
-
-      - name: Test persisted source edits with native UCI
-        if: steps.changed.outputs.go == '1' && matrix.short == 'junction'
-        run: |
-          (cd .uci-test-src && touch uci_config.h && cc -Os -I. cli.c libuci.c file.c util.c delta.c parse.c -o "$RUNNER_TEMP/junction-uci")
-          UCI_BIN="$RUNNER_TEMP/junction-uci" sh packages/luci-app-junction/tests/test_profiles.sh
 
       - name: Get the OpenWrt SDK
         if: steps.changed.outputs.go == '1'

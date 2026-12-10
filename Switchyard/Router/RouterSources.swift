@@ -30,8 +30,6 @@ struct RUplinks: Decodable, Equatable {
         var weight: String?
         var enabled: Bool?
         var managed: Bool?
-        var anchor: Bool?
-        var rotate: Bool?
         var id: String { sec }
     }
     struct Radio: Decodable, Equatable, Identifiable {
@@ -47,10 +45,6 @@ struct RUplinks: Decodable, Equatable {
     var mode: String?
     var active: String?
     var min_signal: Int?
-    var rotation_mode: String?
-    var speed_min: Int?
-    var speed_interval: Int?
-    var speed_probe: Bool?
     var uplinks: [Link]?
     var cfg: [Cfg]?
     var radios: [Radio]?
@@ -64,18 +58,9 @@ struct SourcesView: View {
     @State private var adding = false
     @State private var editing: RUplinks.Link?
     @State private var poll: Task<Void, Never>?
-    @State private var loadError: String?
 
     var body: some View {
         List {
-            if let loadError {
-                Section {
-                    Text("Source status could not be refreshed. Displayed values may be stale.")
-                        .foregroundStyle(.orange)
-                    Text(loadError).font(.footnote)
-                    Button("Retry") { Task { await load() } }
-                }
-            }
             if let d = data {
                 if d.installed != true {
                     Section {
@@ -93,7 +78,7 @@ struct SourcesView: View {
                     } header: {
                         Text("Sources")
                     } footer: {
-                        Text("One active upstream per radio. Anchors stay fixed; saved profiles can be edited or removed while inactive.")
+                        Text("Each radio can hold one source. Whichever radio connects to a source stays on that source's channel, so your own Wi-Fi on that band moves with it. A source added here that can't connect within 90 s is switched off, because until it connects that radio's own Wi-Fi stays down.")
                     }
                     settings(d)
                 }
@@ -110,7 +95,7 @@ struct SourcesView: View {
             poll = Task {
                 while !Task.isCancelled {
                     await load()
-                    try? await Task.sleep(for: .seconds(8))
+                    try? await Task.sleep(for: .seconds(4))
                 }
             }
         }
@@ -125,12 +110,8 @@ struct SourcesView: View {
     }
 
     private func load() async {
-        do {
-            data = try decodeJSON(RUplinks.self, try await model.link.call("uplinks", [:], timeout: 10))
-            loadError = nil
-        } catch is CancellationError {
-            return
-        } catch { loadError = error.localizedDescription }
+        do { data = try decodeJSON(RUplinks.self, try await model.link.call("uplinks", [:], timeout: 10)) }
+        catch { model.say(error.localizedDescription) }
     }
 
     private func overview(_ d: RUplinks) -> some View {
@@ -164,16 +145,11 @@ struct SourcesView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(u.title)
-                    if d.cfg(for: u.iface)?.anchor == true {
-                        Image(systemName: "anchor").foregroundStyle(Theme.accent).accessibilityLabel("Anchored")
-                    } else if d.cfg(for: u.iface)?.rotate == true {
-                        Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Theme.accent).accessibilityLabel("Auto rotation")
-                    }
                     if d.active == u.iface && d.on != false {
                         Text("MAIN").font(.caption2.weight(.bold)).foregroundStyle(Theme.accent)
                     }
                 }
-                Text(u.enabled == 0 && d.cfg(for: u.iface)?.rotate == true ? "Rotation standby" : detail(u)).font(.caption).foregroundStyle(u.healthy == true || u.enabled == 0 ? .secondary : Theme.bad)
+                Text(detail(u)).font(.caption).foregroundStyle(u.healthy == true || u.enabled == 0 ? .secondary : Theme.bad)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
@@ -203,38 +179,6 @@ struct SourcesView: View {
                 Text("Failover").tag("failover")
             }
             .pickerStyle(.segmented)
-            if d.rotation_mode != nil {
-                Picker("Rotation trigger", selection: Binding(get: { d.rotation_mode ?? "off" }, set: { value in
-                    Task { await model.run("rotation", "uplink_set", ["rotation_mode": value], done: "Rotation trigger saved."); await load() }
-                })) {
-                    Text("Disabled").tag("off")
-                    Text("Failure only").tag("failure")
-                    Text("Low speed or failure").tag("speed")
-                    Text("Fully automatic").tag("auto")
-                }
-                if d.rotation_mode == "speed" {
-                    Stepper("Minimum download: \(d.speed_min ?? 10) Mbps", value: Binding(get: { d.speed_min ?? 10 }, set: { value in
-                        Task { await model.run("rotation", "uplink_set", ["speed_min": value]); await load() }
-                    }), in: 1...500)
-                    Picker("Speed check interval", selection: Binding(get: { d.speed_interval ?? 300 }, set: { value in
-                        Task { await model.run("rotation", "uplink_set", ["speed_interval": value]); await load() }
-                    })) {
-                        Text("1 min").tag(60)
-                        Text("5 min").tag(300)
-                        Text("10 min").tag(600)
-                        Text("30 min").tag(1800)
-                        Text("60 min").tag(3600)
-                    }
-                    Text("Two low HTTPS download measurements trigger a trial. Each probe transfers up to 2 MB. Anchored radios are excluded.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    if d.speed_probe != true {
-                        Text("curl is missing on the router. Install curl to enable speed checks; failure detection still works.")
-                            .font(.footnote).foregroundStyle(.orange)
-                    }
-                }
-            } else {
-                Text("Update router RPC to v15 for global rotation controls.").font(.footnote).foregroundStyle(.secondary)
-            }
             Stepper(value: Binding(get: { d.min_signal ?? -82 }, set: { v in
                 data?.min_signal = v
                 Task { await model.run("jc", "uplink_set", ["min_signal": v]) }
@@ -287,28 +231,14 @@ struct SourceEditor: View {
     @State private var auto = true
     @State private var weight = 50.0
     @State private var enabled = true
-    @State private var anchor = false
-    @State private var rotate = false
     @State private var confirmRemove = false
-    @State private var saving = false
-    @State private var formError: String?
 
     var body: some View {
         NavigationStack {
             Form {
-                if let formError {
-                    Section { Text(formError).foregroundStyle(.red) }
-                }
                 Section {
                     TextField("Name", text: $name)
                     Toggle("Use this source", isOn: $enabled)
-                    Toggle("Anchor source", isOn: $anchor)
-                        .onChange(of: anchor) { _, value in if value { rotate = false } }
-                    if cfg?.managed == true {
-                        Toggle("Automatic rotation", isOn: $rotate).disabled(anchor)
-                    }
-                } footer: {
-                    Text("Anchors cannot rotate. Rotation can activate a standby profile even when it is not currently in use; turn rotation off to exclude it. Radios with anchors or multiple active stations are not switched automatically.")
                 }
                 if mode == "balance" {
                     Section {
@@ -348,28 +278,19 @@ struct SourceEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button(saving ? "Saving…" : "Save") { save(first: false) }.disabled(saving) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { save(first: false) } }
             }
             .onAppear {
                 name = cfg?.name ?? link.title
                 enabled = cfg?.enabled != false
-                anchor = cfg?.anchor == true
-                rotate = cfg?.rotate == true && !anchor
                 if let w = cfg?.weight, let n = Double(w) { auto = false; weight = n } else { auto = true }
             }
             .confirmationDialog("Remove \(link.title)?", isPresented: $confirmRemove, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) {
                     Task {
-                        guard !saving else { return }
-                        saving = true
-                        defer { saving = false }
-                        formError = nil
-                        if await model.run("jc", "uplink_remove", ["iface": link.iface], done: "Removed \(link.title).") != nil {
-                            await done()
-                            dismiss()
-                        } else {
-                            formError = model.toast ?? "Removal failed. Refresh before retrying."
-                        }
+                        await model.run("jc", "uplink_remove", ["iface": link.iface], done: "Removed \(link.title).")
+                        await done()
+                        dismiss()
                     }
                 }
             }
@@ -377,23 +298,13 @@ struct SourceEditor: View {
     }
 
     private func save(first: Bool) {
-        guard !saving else { return }
-        guard let sec = cfg?.sec else {
-            formError = "Source configuration is unavailable. Close this editor and refresh the source list."
-            return
-        }
-        saving = true
-        formError = nil
-        var args: [String: Any] = ["sec": sec, "name": name, "enabled": enabled, "anchor": anchor, "rotate": rotate && !anchor, "weight": auto ? "auto" : String(Int(weight))]
+        guard let sec = cfg?.sec else { dismiss(); return }
+        var args: [String: Any] = ["sec": sec, "name": name, "enabled": enabled, "weight": auto ? "auto" : String(Int(weight))]
         if first { args["first"] = true }
         Task {
-            defer { saving = false }
-            if await model.run("jc", "uplink_set", args, done: "Saved.") != nil {
-                await done()
-                dismiss()
-            } else {
-                formError = model.toast ?? "Saving failed. Refresh before retrying."
-            }
+            await model.run("jc", "uplink_set", args, done: "Saved.")
+            await done()
+            dismiss()
         }
     }
 }
@@ -410,22 +321,9 @@ struct AddSourceSheet: View {
     @State private var key = ""
     @State private var name = ""
     @State private var saving = false
-    @State private var confirmSwitch = false
-    @State private var formError: String?
-    @State private var kind = "saved"
-    @State private var selectedAP: RScan.Net?
-    @State private var scanSource: String?
 
     private var free: [RUplinks.Radio] { radios.filter { $0.busy == nil } }
-    private var selectedRadio: RUplinks.Radio? { radios.first { $0.sec == radio } }
-    private var occupiedBy: String? { selectedRadio?.busy }
-    private var actionTitle: String {
-        kind == "auto" ? "Add to rotation" : kind == "saved" ? "Save profile" : occupiedBy == nil ? "Connect" : "Switch"
-    }
-    private var canConnect: Bool {
-        selectedRadio != nil && !ssid.isEmpty && ssid.utf8.count <= 32 &&
-        (key.isEmpty || (8...63).contains(key.utf8.count)) && !scanning && !saving
-    }
+    private var selectedIsFree: Bool { free.contains { $0.sec == radio } }
 
     var body: some View {
         NavigationStack {
@@ -436,17 +334,8 @@ struct AddSourceSheet: View {
                             Text(r.bandLabel + (r.busy == nil ? "" : " (in use)")).tag(r.sec)
                         }
                     }
-                    Picker("Connection mode", selection: $kind) {
-                        if occupiedBy != nil {
-                            Text("Replace existing").tag("replace")
-                        } else {
-                            Text("Connect now").tag("replace")
-                        }
-                        Text("Automatic rotation").tag("auto")
-                        Text("Save for later").tag("saved")
-                    }
-                    if let occupiedBy, kind == "replace" {
-                        Text("\(occupiedBy) already uses this radio. Save another profile or replace the existing upstream.")
+                    if !selectedIsFree {
+                        Text("You can scan this radio without removing its source. To connect a different source, first switch off the current upstream on the Wi-Fi page.")
                             .font(.footnote)
                     }
                     ForEach(radios.filter { $0.busy != nil }) { r in
@@ -454,7 +343,7 @@ struct AddSourceSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("Connecting or replacing an upstream may briefly interrupt that radio. Save for later stays inactive.")
+                    Text("Scan either radio. Connecting another upstream requires a free radio; scans on active radios may briefly affect traffic.")
                 }
                 Section {
                     Button {
@@ -463,23 +352,15 @@ struct AddSourceSheet: View {
                         HStack { Text(scanning ? "Scanning…" : "Scan for networks"); if scanning { Spacer(); ProgressView() } }
                     }
                     .disabled(scanning || radio.isEmpty)
-                    if scanSource == "cache" {
-                        Text("Recently seen networks (driver cache). Live scanning was unavailable.")
-                            .font(.caption).foregroundStyle(.orange)
-                    }
                     ForEach(scan.filter { ($0.s ?? "").isEmpty == false }) { n in
                         Button {
-                            if name.isEmpty || name == ssid { name = n.s ?? "" }
-                            if ssid != (n.s ?? "") { key = "" }
                             ssid = n.s ?? ""
-                            selectedAP = n
-                            formError = nil
+                            if name.isEmpty { name = ssid }
                         } label: {
                             HStack {
                                 Text(n.s ?? "").foregroundStyle(.primary)
-                                if selectedAP?.id == n.id { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                                if ssid == n.s { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
                                 Spacer()
-                                Text(n.c.map { "Ch \($0)" } ?? "").font(.caption2).foregroundStyle(.secondary)
                                 Text(n.g.map { "\($0) dBm" } ?? "").font(.caption).foregroundStyle(.secondary)
                                 SignalBars(bars: RFmt.bars(n.g))
                             }
@@ -490,10 +371,6 @@ struct AddSourceSheet: View {
                     TextField("Network name", text: $ssid).autocorrectionDisabled().textInputAutocapitalization(.never)
                     SecureField("Password (blank if open)", text: $key)
                     TextField("What to call it", text: $name)
-                    if let selectedRadio { LabeledContent("Selected radio", value: selectedRadio.bandLabel) }
-                    if let formError { Text(formError).foregroundStyle(.red).font(.footnote) }
-                    Button(actionTitle) { requestConnect() }
-                        .disabled(!canConnect)
                 }
             }
             .navigationTitle("Add a source")
@@ -502,19 +379,13 @@ struct AddSourceSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving { ProgressView() } else {
-                        Button(actionTitle) { requestConnect() }
-                            .disabled(!canConnect)
+                        Button("Connect") { Task { await add() } }
+                            .disabled(!selectedIsFree || radio.isEmpty || ssid.isEmpty || (!key.isEmpty && key.count < 8))
                     }
                 }
             }
             .onAppear { if radio.isEmpty { radio = free.first?.sec ?? radios.first?.sec ?? "" } }
-            .onChange(of: radio) { _, _ in scan = []; ssid = ""; key = ""; name = ""; selectedAP = nil; scanSource = nil; kind = "saved"; formError = nil }
-            .confirmationDialog("Switch upstream on this radio?", isPresented: $confirmSwitch, titleVisibility: .visible) {
-                Button("Switch to \(ssid)", role: .destructive) { Task { await add() } }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This disconnects \(occupiedBy ?? "the current source") on \(selectedRadio?.bandLabel ?? radio). Wi-Fi may briefly restart. Use a free radio instead to keep the existing source.")
-            }
+            .onChange(of: radio) { _, _ in scan = [] }
         }
     }
 
@@ -522,46 +393,21 @@ struct AddSourceSheet: View {
         scanning = true
         let requestedRadio = radio
         scan = []
-        selectedAP = nil
-        scanSource = nil
-        formError = nil
         defer { scanning = false }
-        do {
-            let o = try await model.link.call("scan", ["radio": requestedRadio], timeout: 20)
-            let result = try decodeJSON(RScan.self, o)
-            if radio == requestedRadio { scan = result.nets ?? []; scanSource = result.source }
-        } catch {
-            if radio == requestedRadio { formError = error.localizedDescription }
+        if let o = await model.run("scan-" + requestedRadio, "scan", ["radio": requestedRadio], timeout: 20),
+           let s = try? decodeJSON(RScan.self, o), radio == requestedRadio {
+            scan = s.nets ?? []
         }
-    }
-
-    private func requestConnect() {
-        guard canConnect else { return }
-        if occupiedBy != nil && kind == "replace" { confirmSwitch = true }
-        else { Task { await add() } }
     }
 
     private func add() async {
-        guard canConnect else { return }
         saving = true
-        formError = nil
         defer { saving = false }
-        var args: [String: Any] = ["radio": radio, "ssid": ssid, "key": key, "name": name.isEmpty ? ssid : name]
-        if kind == "saved" || kind == "auto" { args["kind"] = kind }
-        else if let occupiedBy {
-            if kind == "replace" { args["replace"] = occupiedBy }
-        }
-        do {
-            let r = try await model.link.call("uplink_add", args, timeout: 20)
-            guard r["ok"] as? Bool == true else {
-                formError = "Router did not confirm the request."
-                return
-            }
-            model.say(kind == "auto" ? "Added \(ssid) to rotation." : kind == "saved" ? "Saved \(ssid)." : "Connection requested for \(ssid). Check Internet sources for link status.")
+        let r = await model.run("jc", "uplink_add", ["radio": radio, "ssid": ssid, "key": key, "name": name.isEmpty ? ssid : name],
+                                done: "Connecting to \(ssid). Your Wi-Fi on that band restarts for a few seconds.", timeout: 15)
+        if r != nil {
             await done()
             dismiss()
-        } catch {
-            formError = error.localizedDescription
         }
     }
 }
