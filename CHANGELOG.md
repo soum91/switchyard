@@ -1,5 +1,13 @@
 # Changelog
 
+## [build-45] - 2026-12-10
+
+## Verified changes since build-44
+
+- Junction: roll back to the pre-rewrite version and remove the Wi-Fi recovery watchdog ([`cc320e84`](https://github.com/soum91/switchyard/commit/cc320e84c9e42151aa3e1ee95605eaa022cd0e92); `.github/workflows/packages.yml`, `Switchyard/Router/RouterSources.swift`, `packages/luci-app-junction/Makefile`, and 15 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-44...build-45)
+
 ## [lightsout-build-22] - 2026-12-10
 
 ## Verified changes since lightsout-build-21
