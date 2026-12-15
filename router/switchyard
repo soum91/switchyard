@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 24;
+const VERSION = 25;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -915,13 +915,14 @@ function addGuest(c, ssid, key) {
 // and reports how much arrived. Runs on the router, so the phone's Wi-Fi isn't part of it.
 function speedtest() {
 	// Tries Cloudflare first, then OVH Canada; whichever answers is timed for at most 8 s.
-	let out = sh("for u in 'https://speed.cloudflare.com/__down?bytes=200000000' 'https://proof.ovh.ca/files/1Gb.dat' 'https://proof.ovh.ca/files/100Mb.dat'; do " +
+	// ping first, on an idle line: measured after the download it mostly shows the flood still draining
+	let out = sh("r=$(ping -c 3 -W 2 1.1.1.1 2>/dev/null | sed -n 's|.*= [0-9.]*/\\([0-9.]*\\)/.*|\\1|p'); " +
+		"for u in 'https://speed.cloudflare.com/__down?bytes=200000000' 'https://proof.ovh.ca/files/1Gb.dat' 'https://proof.ovh.ca/files/100Mb.dat'; do " +
 		"t0=$(cut -d' ' -f1 /proc/uptime); " +
 		"n=$( { wget -q -T 6 -O - \"$u\" 2>/tmp/sy-speed.err & p=$!; " +
 		"(sleep 8; kill $p 2>/dev/null) </dev/null >/dev/null 2>&1 & k=$!; wait $p; kill $k 2>/dev/null; } | wc -c ); " +
 		"t1=$(cut -d' ' -f1 /proc/uptime); " +
 		"[ \"$n\" -gt 100000 ] && break; done; " +
-		"r=$(ping -c 3 -W 2 1.1.1.1 2>/dev/null | sed -n 's|.*= [0-9.]*/\\([0-9.]*\\)/.*|\\1|p'); " +
 		"echo \"$n $t0 $t1 ${r:--}\"");
 	let f = split(trim(out), ' ');
 	let bytes = +f[0], secs = +f[2] - +f[1];
