@@ -45,6 +45,23 @@ BACKUP="$(mktemp -d /tmp/switchyard-backup.XXXXXX)" || die "cannot create backup
 mv /tmp/switchyard.uc "$PLUGIN" || die "cannot install plugin"
 mv /tmp/switchyard.json "$ACL" || die "cannot install permissions"
 
+# Wi-Fi speed test endpoint: the router sends or swallows test data itself, so no internet is involved.
+mkdir -p /www/cgi-bin
+cat > /www/cgi-bin/switchyard-speed <<'CGI'
+#!/bin/sh
+# Switchyard Wi-Fi speed test. GET ?mb=N sends N MiB of zeros (max 200); POST discards the body.
+if [ "$REQUEST_METHOD" = POST ]; then
+	head -c "${CONTENT_LENGTH:-0}" >/dev/null
+	printf 'Content-Type: text/plain\r\nCache-Control: no-store\r\n\r\nok\n'
+	exit 0
+fi
+mb=$(echo "$QUERY_STRING" | sed -n 's/.*mb=\([0-9]*\).*/\1/p'); mb=${mb:-50}
+[ "$mb" -gt 200 ] && mb=200
+printf 'Content-Type: application/octet-stream\r\nCache-Control: no-store\r\n\r\n'
+exec head -c $((mb * 1048576)) /dev/zero
+CGI
+chmod 755 /www/cgi-bin/switchyard-speed
+
 # Install the lightweight background count worker and optional discovery helper.
 mkdir -p /usr/libexec
 if wget -qO /tmp/switchyard-client-count.uc "$BASE/client-count.uc"; then

@@ -27,6 +27,12 @@ final class RouterModel: ObservableObject {
 
     init(link: SwitchyardLink) { self.link = link }
 
+    /// The router's address when the app talks to it directly (nil through Keystone).
+    var routerHost: String? {
+        guard let direct = link as? DirectLink else { return nil }
+        return direct.client.host   // same form the ubus URL uses: address, optionally with :port
+    }
+
     func start(every seconds: Double = 3) {
         guard poller == nil else { return }
         poller = Task { [weak self] in

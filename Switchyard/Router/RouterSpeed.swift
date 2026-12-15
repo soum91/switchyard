@@ -56,6 +56,12 @@ enum PhoneSpeedTest {
 
     /// Mbit/s over `seconds`, with `streams` parallel connections; the first second is skipped as ramp-up.
     static func measure(upload: Bool, seconds: Double = 8, streams: Int = 4) async -> Double? {
+        await measure(upload: upload, seconds: seconds, streams: streams,
+                      down: base + "/__down?bytes=25000000", up: base + "/__up")
+    }
+
+    /// The same measurement against any pair of URLs (the router's own test endpoint for Wi-Fi).
+    static func measure(upload: Bool, seconds: Double, streams: Int, down: String, up: String) async -> Double? {
         let meter = ByteMeter()
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 15
@@ -70,7 +76,7 @@ enum PhoneSpeedTest {
             workers = (0..<streams).map { _ in
                 Task {
                     while Date() < deadline && !Task.isCancelled {
-                        guard let url = URL(string: base + "/__up") else { return }
+                        guard let url = URL(string: up) else { return }
                         var req = URLRequest(url: url)
                         req.httpMethod = "POST"
                         _ = try? await session.upload(for: req, from: chunk)
@@ -80,7 +86,7 @@ enum PhoneSpeedTest {
         } else {
             // Plain data tasks: the async data(from:) call holds the bytes back until a request
             // finishes, so the delegate never sees them arrive and the count stayed at zero.
-            guard let url = URL(string: base + "/__down?bytes=25000000") else { return nil }
+            guard let url = URL(string: down) else { return nil }
             meter.onFinish = { s in if Date() < deadline { s.dataTask(with: url).resume() } }
             for _ in 0..<streams { session.dataTask(with: url).resume() }
         }
@@ -104,6 +110,8 @@ struct SpeedTestView: View {
     @State private var routerDev: String?
     @State private var phoneStage: String?
     @State private var routerBusy = false
+    @State private var wifi = SpeedResult()
+    @State private var wifiStage: String?
 
     var body: some View {
         List {
@@ -119,12 +127,31 @@ struct SpeedTestView: View {
                         if phoneStage != nil { Spacer(); ProgressView() }
                     }
                 }
-                .disabled(phoneStage != nil || routerBusy)
+                .disabled(busy)
                 if let n = phone.note { Text(n).font(.footnote).foregroundStyle(.secondary) }
             } header: {
                 Text("This phone")
             } footer: {
                 Text("Everything between you and the internet: your Wi-Fi to the router, the router, and its internet source.")
+            }
+
+            Section {
+                row("Download", wifi.down.map(Self.mbps))
+                row("Upload", wifi.up.map(Self.mbps))
+                Button {
+                    Task { await runWifi() }
+                } label: {
+                    HStack {
+                        Text(wifiStage ?? "Test Wi-Fi to the router")
+                        if wifiStage != nil { Spacer(); ProgressView() }
+                    }
+                }
+                .disabled(busy)
+                if let n = wifi.note { Text(n).font(.footnote).foregroundStyle(.secondary) }
+            } header: {
+                Text("Wi-Fi to the router")
+            } footer: {
+                Text("Only this phone and the ASUS: the router sends and receives the test data itself, so the internet isn't involved. If this is fast, the board and its Wi-Fi are fine.")
             }
 
             Section {
@@ -139,7 +166,7 @@ struct SpeedTestView: View {
                         if routerBusy { Spacer(); ProgressView() }
                     }
                 }
-                .disabled(routerBusy || phoneStage != nil)
+                .disabled(busy)
                 if let n = router.note { Text(n).font(.footnote).foregroundStyle(.secondary) }
             } header: {
                 Text("The router")
@@ -152,7 +179,29 @@ struct SpeedTestView: View {
         .navigationTitle("Speed test")
     }
 
+    private var busy: Bool { phoneStage != nil || routerBusy || wifiStage != nil }
+
+    private func runWifi() async {
+        wifi = SpeedResult()
+        guard let host = model.routerHost else {
+            wifi.note = "This only works when the app talks to the router directly (not through Keystone)."
+            return
+        }
+        let endpoint = "http://" + host + "/cgi-bin/switchyard-speed"
+        wifiStage = "Measuring download…"
+        wifi.down = await PhoneSpeedTest.measure(upload: false, seconds: 6, streams: 3, down: endpoint + "?mb=100", up: endpoint)
+        wifiStage = "Measuring upload…"
+        wifi.up = await PhoneSpeedTest.measure(upload: true, seconds: 6, streams: 2, down: endpoint, up: endpoint)
+        if wifi.down == nil && wifi.up == nil {
+            wifi.note = "The router's test page didn't answer. Update the router plugin (router/install.sh) and try again."
+        }
+        wifiStage = nil
+    }
+
     private var verdict: String? {
+        if let w = wifi.down, w < 50 {
+            return "Your phone only gets \(Self.mbps(w)) to the ASUS itself, with no internet involved. That points at the ASUS's Wi-Fi or where you're standing, not your internet."
+        }
         guard let p = phone.down, let r = router.down else { return nil }
         if r < 5 { return "The router's own internet is slow, so the problem is upstream: the source it's connected to, or that source's internet." }
         if p < r * 0.4 { return "The router gets \(Self.mbps(r)) but this phone only \(Self.mbps(p)). The slowdown is between them: your Wi-Fi to the router, or how the router forwards traffic (Junction)." }
