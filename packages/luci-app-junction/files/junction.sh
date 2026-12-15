@@ -36,7 +36,7 @@ PMARK=1000       # ip rule priority for "fwmark <n>"
 LANIFS='"br-lan", "br-syguest"'
 RB=/etc/junction-rollback      # settings from before the last Wi-Fi change, until it's confirmed
 RB_WAIT=150
-LOCK=/var/run/junction.lock
+LOCK=/var/run/junction.lock.d   # a directory: mkdir is atomic and needs no flock binary
 
 log() {
 	echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"
@@ -236,8 +236,8 @@ giveup() {
 		echo "$sec" >> "$RUNDIR/tried.$rad"
 		cand=$(standby_for "$rad" "$RUNDIR/tried.$rad")
 	fi
+	lock_take || return 0
 	(
-		flock -w 10 9 || exit 1
 		rb_begin
 		deactivate "$sec"
 		rc=0
@@ -248,8 +248,9 @@ giveup() {
 		uci -q commit wireless
 		uci -q commit junction
 		exit "$rc"
-	) 9>"$LOCK"
+	)
 	[ "$?" = 0 ] || cand=
+	lock_drop
 	if [ -n "$cand" ]; then
 		cname=$(uci -q get "junction.$cand.name")
 		log "couldn't connect to $ssid; switching $rad to the saved source ${cname:-$cand}"
@@ -505,14 +506,33 @@ sec_of() {   # network interface -> junction uplink section
 	return 1
 }
 
-# how many of your own access points are beaconing right now
+# How many of your own access points are beaconing right now. Two independent checks (hostapd's
+# own state, and the kernel's AP interfaces that have a channel); the higher count wins, so one
+# check misreading can't make the router think its Wi-Fi is gone.
 ap_count() {
-	local o n=0
+	local o n=0 k
 	for o in $(ubus -t 2 list 'hostapd.*' 2>/dev/null); do
 		[ "$(ubus -t 2 call "$o" get_status 2>/dev/null | jsonfilter -e '@.status' 2>/dev/null)" = ENABLED ] && n=$((n + 1))
 	done
+	k=$(iw dev 2>/dev/null | awk '/^[[:space:]]*Interface/ {ap=0} /type AP/ {ap=1} /channel [0-9]/ && ap {c++; ap=0} END {print c+0}')
+	[ "${k:-0}" -gt "$n" ] && n=$k
 	echo "$n"
 }
+
+# lock for Wi-Fi/source edits: waits up to 10 s, clears a lock whose owner died
+lock_take() {
+	local i=0 pid
+	while ! mkdir "$LOCK" 2>/dev/null; do
+		pid=$(cat "$LOCK/pid" 2>/dev/null)
+		if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+			rm -rf "$LOCK"; continue
+		fi
+		i=$((i + 1)); [ "$i" -gt 10 ] && return 1
+		sleep 1
+	done
+	echo $$ > "$LOCK/pid"
+}
+lock_drop() { rm -rf "$LOCK"; }
 
 # a saved (switched off) source on radio $1 that isn't listed in file $2
 standby_for() {
@@ -576,7 +596,13 @@ uptime_s() { cut -d. -f1 /proc/uptime; }
 # Keep the settings from before a change. Only a state that had working Wi-Fi of its own is kept,
 # and an older copy wins: several changes in a row roll back to the last good state.
 rb_begin() {
-	[ -d "$RB" ] && return 0
+	local at
+	if [ -d "$RB" ]; then
+		# a copy nobody is watching any more is stale: start over from now
+		at=$(cat "$RB/at" 2>/dev/null); at=${at:-0}
+		[ $(( $(uptime_s) - at )) -gt $((RB_WAIT + 60)) ] || return 0
+		rm -rf "$RB"
+	fi
 	aps_configured || return 0
 	[ "$(ap_count)" -gt 0 ] || return 0
 	mkdir -p "$RB.new" || return 0
@@ -591,21 +617,17 @@ start_watch() {
 }
 
 watch_change() {
-	local good=0 at pid
+	local at pid
 	pid=$(cat /var/run/junction-watch.pid 2>/dev/null)
 	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && return 0
 	echo $$ > /var/run/junction-watch.pid
 	sleep 20
 	while [ -d "$RB" ]; do
+		# any of your own Wi-Fi beaconing means you can reach the router: keep the change
 		if [ "$(ap_count)" -gt 0 ]; then
-			good=$((good + 1))
-			if [ "$good" -ge 3 ]; then
-				rm -rf "$RB"
-				rm -f /var/run/junction-watch.pid
-				return 0
-			fi
-		else
-			good=0
+			rm -rf "$RB"
+			rm -f /var/run/junction-watch.pid
+			return 0
 		fi
 		at=$(cat "$RB/at" 2>/dev/null); at=${at:-0}
 		[ $(( $(uptime_s) - at )) -ge "$RB_WAIT" ] && break
@@ -628,8 +650,8 @@ switch() {
 	[ "$(uci -q get "junction.$sec")" = uplink ] || { echo '{"error":"No such source."}'; return 1; }
 	name=$(uci -q get "junction.$sec.name")
 	ERR=; REPLACED=
+	lock_take || { echo '{"error":"Another change is still being applied. Try again in a moment."}'; return 1; }
 	(
-		flock -w 10 9 || { echo '{"error":"Another change is still being applied. Try again in a moment."}'; exit 1; }
 		rb_begin
 		if [ "$on" = 1 ]; then
 			activate "$sec" || { uci -q revert wireless; uci -q revert junction; printf '{"error":%s}\n' "$(jstr "$ERR")"; exit 1; }
@@ -640,7 +662,8 @@ switch() {
 		if [ -n "$REPLACED" ]; then log "switched to ${name:-$sec}; $REPLACED is saved for later"
 		else log "turned ${name:-$sec} $([ "$on" = 1 ] && echo on || echo off)"; fi
 		printf '{"ok":true,"replaced":%s}\n' "$(jstr "$REPLACED")"
-	) 9>"$LOCK" || return 1
+	) || { lock_drop; return 1; }
+	lock_drop
 	rm -f "$RUNDIR"/tried.* 2>/dev/null
 	( sleep 1; wifi reload; sleep 3; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
 	start_watch
@@ -714,6 +737,8 @@ add() {
 
 remove() {
 	local iface=$1 s managed zone found=
+	lock_take || { echo '{"error":"Another change is still being applied. Try again in a moment."}'; return 1; }
+	trap lock_drop EXIT
 	for s in $(uci -q show junction | sed -n 's/^junction\.\([^.=]*\)=uplink$/\1/p'); do
 		[ "$(uci -q get "junction.$s.iface")" = "$iface" ] || continue
 		found=1
