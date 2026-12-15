@@ -1,5 +1,14 @@
 # Changelog
 
+## [build-52] - 2026-12-15
+
+## Verified changes since build-50
+
+- Speed test: Wi-Fi-only test between the phone and the router ([`13ee2f22`](https://github.com/soum91/switchyard/commit/13ee2f2208a9e4d54d737f97a9c923ae4f69b19b); `Switchyard/Router/RouterModel.swift`, `Switchyard/Router/RouterSpeed.swift`, `router/install.sh`)
+- Speed test download fixed, router test falls back; Junction keeps a last source ([`0c413d1d`](https://github.com/soum91/switchyard/commit/0c413d1d55e85d3d29e1301f3d4d773aaead137e); `Switchyard/Router/RouterSpeed.swift`, `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.sh`, and 1 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-50...build-52)
+
 ## [junction-build-28] - 2026-12-15
 
 ## Verified changes since junction-build-27
