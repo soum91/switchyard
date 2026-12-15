@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.52",
+          "buildVersion": "52",
+          "date": "2026-12-15T21:43:20Z",
+          "localizedDescription": "- Speed test: Wi-Fi-only test between the phone and the router (13ee2f2)\n- docs: record factual changes for junction-build-28 [skip ci] (6bced94)\n- Speed test download fixed, router test falls back; Junction keeps a last source (0c413d1)\n- docs: record factual changes for build-50 [skip ci] (cf903e4)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-52/Switchyard-1.0.52-build-52.ipa",
+          "size": 5994932,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.50",
           "buildVersion": "50",
           "date": "2026-12-15T20:50:09Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-23/Switchyard-1.0.0-build-23.ipa",
           "size": 953706,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.22",
-          "buildVersion": "22",
-          "date": "2026-11-11T00:47:05Z",
-          "localizedDescription": "- TP-Link: try operation only in the encrypted body, as the TL-WR1502X's page does (f30f860)\n- router/tailscale.sh: print the login link, not tailscale's UDP GRO notice [skip ci] (91cb08d)\n- router/tailscale.sh: handle LAN address stored as CIDR (192.168.1.1/24) [skip ci] (5d6d371)\n- router/tailscale.sh: don't fail on apk's post-install '1 error' [skip ci] (9cbaed5)\n- router: one-line Tailscale remote access setup [skip ci] (dbd01c3)\n- docs: record factual changes for build-21 [skip ci] (7e0d67f)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-22/Switchyard-1.0.0-build-22.ipa",
-          "size": 945858,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.50",
-      "versionDate": "2026-12-15T20:50:09Z",
-      "versionDescription": "- Speed test built in; Terminal connects to OpenWrt's Dropbear (a83c7e2)\n- docs: record factual changes for junction-build-27 [skip ci] (690ea02)\n- Junction 1.3.3: stop rewriting routes every round (6fab6a2)\n- docs: record factual changes for junction-build-26 [skip ci] (fafc679)\n- Junction installer: send a User-Agent and stop failing silently (8a66e57)\n- docs: record factual changes for junction-build-25 [skip ci] (a372679)\n- Junction 1.3.2: judge Wi-Fi sources by frame loss, not just signal (be96168)\n- docs: record factual changes for build-49 [skip ci] (0d8b71f)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-50/Switchyard-1.0.50-build-50.ipa",
-      "size": 5989151,
+      "version": "1.0.52",
+      "versionDate": "2026-12-15T21:43:20Z",
+      "versionDescription": "- Speed test: Wi-Fi-only test between the phone and the router (13ee2f2)\n- docs: record factual changes for junction-build-28 [skip ci] (6bced94)\n- Speed test download fixed, router test falls back; Junction keeps a last source (0c413d1)\n- docs: record factual changes for build-50 [skip ci] (cf903e4)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-52/Switchyard-1.0.52-build-52.ipa",
+      "size": 5994932,
       "appPermissions": {}
     }
   ],
