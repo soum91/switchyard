@@ -1,5 +1,14 @@
 # Changelog
 
+## [junction-build-28] - 2026-12-15
+
+## Verified changes since junction-build-27
+
+- Speed test download fixed, router test falls back; Junction keeps a last source ([`0c413d1d`](https://github.com/soum91/switchyard/commit/0c413d1d55e85d3d29e1301f3d4d773aaead137e); `Switchyard/Router/RouterSpeed.swift`, `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.sh`, and 1 more)
+- Speed test built in; Terminal connects to OpenWrt's Dropbear ([`a83c7e29`](https://github.com/soum91/switchyard/commit/a83c7e29c8a473265465b5d9bd94b008478b4897); `Switchyard/Router/RouterDashboard.swift`, `Switchyard/Router/RouterSpeed.swift`, `Switchyard/Router/RouterTerminals.swift`, and 1 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/junction-build-27...junction-build-28)
+
 ## [build-50] - 2026-12-15
 
 ## Verified changes since build-49
