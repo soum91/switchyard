@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 23;
+const VERSION = 24;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -914,19 +914,24 @@ function addGuest(c, ssid, key) {
 // Download speed of the router's own internet connection: pulls from Cloudflare for at most 8 s
 // and reports how much arrived. Runs on the router, so the phone's Wi-Fi isn't part of it.
 function speedtest() {
-	let out = sh("t0=$(cut -d' ' -f1 /proc/uptime); " +
-		"n=$( { wget -U switchyard -q -T 6 -O - 'https://speed.cloudflare.com/__down?bytes=200000000' 2>/dev/null & p=$!; " +
+	// Tries Cloudflare first, then OVH Canada; whichever answers is timed for at most 8 s.
+	let out = sh("for u in 'https://speed.cloudflare.com/__down?bytes=200000000' 'https://proof.ovh.ca/files/1Gb.dat' 'https://proof.ovh.ca/files/100Mb.dat'; do " +
+		"t0=$(cut -d' ' -f1 /proc/uptime); " +
+		"n=$( { wget -q -T 6 -O - \"$u\" 2>/tmp/sy-speed.err & p=$!; " +
 		"(sleep 8; kill $p 2>/dev/null) </dev/null >/dev/null 2>&1 & k=$!; wait $p; kill $k 2>/dev/null; } | wc -c ); " +
 		"t1=$(cut -d' ' -f1 /proc/uptime); " +
+		"[ \"$n\" -gt 100000 ] && break; done; " +
 		"r=$(ping -c 3 -W 2 1.1.1.1 2>/dev/null | sed -n 's|.*= [0-9.]*/\\([0-9.]*\\)/.*|\\1|p'); " +
-		"echo \"$n $t0 $t1 $r\"");
+		"echo \"$n $t0 $t1 ${r:--}\"");
 	let f = split(trim(out), ' ');
 	let bytes = +f[0], secs = +f[2] - +f[1];
-	if (!(bytes > 0) || !(secs > 0))
-		return err('The router couldn\'t download the test file. Is the internet up?');
+	if (!(bytes > 100000) || !(secs > 0)) {
+		let why = trim(sh("head -c 200 /tmp/sy-speed.err 2>/dev/null"));
+		return err('The router couldn\'t download a test file' + (why ? ': ' + why : '') + '. Is its internet up?');
+	}
 	let route = trim(sh("ip -4 route show default | head -n 1 | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p'"));
 	// the app works out the speed: ucode has no rounding helpers to rely on
-	return { bytes: bytes, seconds: secs, ping: f[3] ? +f[3] : null, dev: route };
+	return { bytes: bytes, seconds: secs, ping: f[3] != '-' ? +f[3] : null, dev: route };
 }
 
 function status() {

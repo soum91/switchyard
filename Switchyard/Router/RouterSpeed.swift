@@ -13,6 +13,13 @@ private final class ByteMeter: NSObject, URLSessionDataDelegate, @unchecked Send
         lock.lock(); received += Int64(data.count); lock.unlock()
     }
 
+    /// called when a download finishes, so another can start while the test is still running
+    var onFinish: (@Sendable (URLSession) -> Void)?
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if task is URLSessionDataTask, !(task is URLSessionUploadTask) { onFinish?(session) }
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
                     totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
         lock.lock(); sent += bytesSent; lock.unlock()
@@ -58,20 +65,24 @@ enum PhoneSpeedTest {
         let chunk = Data(count: 8_000_000)
 
         let deadline = Date().addingTimeInterval(seconds)
-        let workers = (0..<streams).map { _ in
-            Task {
-                while Date() < deadline && !Task.isCancelled {
-                    if upload {
+        var workers: [Task<Void, Never>] = []
+        if upload {
+            workers = (0..<streams).map { _ in
+                Task {
+                    while Date() < deadline && !Task.isCancelled {
                         guard let url = URL(string: base + "/__up") else { return }
                         var req = URLRequest(url: url)
                         req.httpMethod = "POST"
                         _ = try? await session.upload(for: req, from: chunk)
-                    } else {
-                        guard let url = URL(string: base + "/__down?bytes=50000000") else { return }
-                        _ = try? await session.data(from: url)
                     }
                 }
             }
+        } else {
+            // Plain data tasks: the async data(from:) call holds the bytes back until a request
+            // finishes, so the delegate never sees them arrive and the count stayed at zero.
+            guard let url = URL(string: base + "/__down?bytes=25000000") else { return nil }
+            meter.onFinish = { s in if Date() < deadline { s.dataTask(with: url).resume() } }
+            for _ in 0..<streams { session.dataTask(with: url).resume() }
         }
         try? await Task.sleep(for: .seconds(1))
         let start = upload ? meter.up : meter.down

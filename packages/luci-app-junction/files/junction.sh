@@ -152,13 +152,13 @@ loss_of() {   # history string of 1/0 -> percent lost
 # one round: look at every source and decide which are usable
 
 check() {
-	local i iface en h ok fails oks low st loss reason w man ds seen now lim anc rad fp bad hold
+	local i iface en h ok fails oks low st loss reason w man ds seen now lim anc rad fp bad hold qd any keep kw
 	ROUND=$((ROUND + 1))
 	i=1
 	while [ "$i" -le "$N" ]; do
 		eval "iface=\$IF_$i; en=\$EN_$i; h=\$H_$i; fails=\${F_$i:-0}; oks=\${O_$i:-0}; low=\${L_$i:-0}; st=\${ST_$i:-?}; bad=\${B_$i:-0}; hold=\${HOLD_$i:-0}"
 		facts "$iface"
-		reason=
+		reason=; qd=0
 		if [ "$en" != 1 ]; then
 			st=0; reason=off
 		elif [ "$UP" != 1 ] || [ -z "$IP" ] || [ -z "$GW" ]; then
@@ -208,13 +208,18 @@ check() {
 				if [ "$oks" -ge 3 ] && [ "$low" = 0 ] && [ "$bad" = 0 ] && [ "$now" -ge "$hold" ]; then
 					st=1; h=111
 				elif [ "$low" -gt 0 ]; then reason="weak signal ($SIG dBm)"
-				elif [ "$bad" -gt 0 ] || [ "$now" -lt "$hold" ]; then reason="Wi-Fi link failing $fp% of frames"
+				elif [ "$bad" -gt 0 ]; then reason="Wi-Fi link failing $fp% of frames"
+				elif [ "$now" -lt "$hold" ]; then reason="resting after a bad Wi-Fi link ($((hold - now)) s left)"
 				else reason="no internet"
 				fi
 			fi
+			# pulled only for signal or link quality while its pings still work: a fallback
+			qd=0
+			if [ "$st" = 0 ] && [ "$fails" -lt 3 ] && { [ "$low" -gt 0 ] || [ "$bad" -gt 0 ] || [ "$now" -lt "$hold" ]; }; then qd=1; fi
 		fi
 		eval "prev=\${ST_$i:-?}"
-		if [ "$prev" != "$st" ] && [ "$prev" != "?" ]; then
+		# (a source kept as the last fallback flips to 0 here every round; don't log that)
+		if [ "$prev" != "$st" ] && [ "$prev" != "?" ] && ! { [ "$KEPT" = "$i" ] && [ "$qd" = 1 ]; }; then
 			eval "nm=\$NAME_$i"
 			if [ "$st" = 1 ]; then log "$nm is back"; else log "$nm dropped: ${reason:-down}"; fi
 		fi
@@ -222,6 +227,7 @@ check() {
 			eval "rad=\$RAD_$i"
 			[ -z "$rad" ] || rm -f "$RUNDIR/tried.$rad"
 		fi
+		eval "QD_$i=\$qd"
 		[ "$st" = 1 ] || eval "R_$i=\$reason"
 		[ "$st" = 1 ] && eval "R_$i="
 		eval "EN_$i=\$en; H_$i=\$h; F_$i=\$fails; O_$i=\$oks; L_$i=\$low; ST_$i=\$st; B_$i=\$bad; HOLD_$i=\$hold"
@@ -248,11 +254,31 @@ check() {
 		eval "W_$i=\$w"
 		i=$((i + 1))
 	done
+	# Never leave the router with nothing. If every source is out and some were only pulled for
+	# weak signal or a lossy link while their pings still get through, keep the best of them.
+	any=0; i=1
+	while [ "$i" -le "$N" ]; do eval "[ \"\$ST_$i\" = 1 ] && any=1"; i=$((i + 1)); done
+	if [ "$any" = 0 ]; then
+		keep=0; kw=-1; i=1
+		while [ "$i" -le "$N" ]; do
+			eval "qd=\${QD_$i:-0}; w=\${W_$i:-0}"
+			if [ "$qd" = 1 ] && [ "$w" -gt "$kw" ]; then keep=$i; kw=$w; fi
+			i=$((i + 1))
+		done
+		if [ "$keep" != 0 ]; then
+			eval "ST_$keep=1; R_$keep="
+			eval "nm=\$NAME_$keep"
+			[ "$KEPT" = "$keep" ] || log "kept $nm in use: it's weak, but it's the only source that works"
+			KEPT=$keep
+		fi
+	else
+		KEPT=
+	fi
 }
 
 GIVEUP=90
 GIVEUP_SEEN=600
-LINK_FAIL=20     # a Wi-Fi link failing this % of its frames is taken out of use
+LINK_FAIL=35     # a Wi-Fi link failing this % of its frames is taken out of use
 LINK_HOLD=300    # and stays out at least this long, so it doesn't flap
 # A radio that's trying to join a network it can't reach keeps its own Wi-Fi down while it waits,
 # so a source Junction added that hasn't connected in 90 s is switched off (the app can turn it on again).
