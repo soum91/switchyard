@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.49",
+          "buildVersion": "49",
+          "date": "2026-12-15T01:22:00Z",
+          "localizedDescription": "- Terminal: saved hosts list like Termius (c11da96)\n- Terminal: remember the SSH password in the Keychain; readable SSH errors (32011ee)\n- docs: record factual changes for junction-build-24 [skip ci] (f1ccaea)\n- Junction 1.3.1: no flock dependency; rollback can't undo changes by mistake (4da8bcf)\n- Router RPC: allow cellular so the dashboard works over Tailscale away from home (e26d2bb)\n- docs: record factual changes for build-46 [skip ci] (3dda35c)\n- docs: record factual changes for junction-build-23 [skip ci] (aacc1e9)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-49/Switchyard-1.0.49-build-49.ipa",
+          "size": 5959889,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.46",
           "buildVersion": "46",
           "date": "2026-12-10T06:02:30Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-21/Switchyard-1.0.0-build-21.ipa",
           "size": 945616,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.20",
-          "buildVersion": "20",
-          "date": "2026-11-10T08:05:48Z",
-          "localizedDescription": "- TP-Link: native dashboard for TL-WR1502X in repeater mode (7ae293b)\n- docs: record factual changes for build-19 [skip ci] (aaa67e9)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-20/Switchyard-1.0.0-build-20.ipa",
-          "size": 931828,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.46",
-      "versionDate": "2026-12-10T06:02:30Z",
-      "versionDescription": "- Junction 1.3: saved sources per radio, anchoring, auto-switch and change rollback; fix Drop below (d9d0b02)\n- docs: record factual changes for build-45 [skip ci] (5645b90)\n- docs: record factual changes for lightsout-build-22 [skip ci] (519fd4e)\n- docs: record factual changes for junction-build-22 [skip ci] (e129ef2)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-46/Switchyard-1.0.46-build-46.ipa",
-      "size": 5912684,
+      "version": "1.0.49",
+      "versionDate": "2026-12-15T01:22:00Z",
+      "versionDescription": "- Terminal: saved hosts list like Termius (c11da96)\n- Terminal: remember the SSH password in the Keychain; readable SSH errors (32011ee)\n- docs: record factual changes for junction-build-24 [skip ci] (f1ccaea)\n- Junction 1.3.1: no flock dependency; rollback can't undo changes by mistake (4da8bcf)\n- Router RPC: allow cellular so the dashboard works over Tailscale away from home (e26d2bb)\n- docs: record factual changes for build-46 [skip ci] (3dda35c)\n- docs: record factual changes for junction-build-23 [skip ci] (aacc1e9)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-49/Switchyard-1.0.49-build-49.ipa",
+      "size": 5959889,
       "appPermissions": {}
     }
   ],
