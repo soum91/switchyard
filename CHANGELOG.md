@@ -1,5 +1,16 @@
 # Changelog
 
+## [build-50] - 2026-12-15
+
+## Verified changes since build-49
+
+- Speed test built in; Terminal connects to OpenWrt's Dropbear ([`a83c7e29`](https://github.com/soum91/switchyard/commit/a83c7e29c8a473265465b5d9bd94b008478b4897); `Switchyard/Router/RouterDashboard.swift`, `Switchyard/Router/RouterSpeed.swift`, `Switchyard/Router/RouterTerminals.swift`, and 1 more)
+- Junction 1.3.3: stop rewriting routes every round ([`6fab6a2e`](https://github.com/soum91/switchyard/commit/6fab6a2edee6b124445311b31773f41ebd03d418); `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.sh`)
+- Junction installer: send a User-Agent and stop failing silently ([`8a66e570`](https://github.com/soum91/switchyard/commit/8a66e570656ffbc7dba9a4f8520056322cedf7af); `packages/luci-app-junction/install.sh`)
+- Junction 1.3.2: judge Wi-Fi sources by frame loss, not just signal ([`be961682`](https://github.com/soum91/switchyard/commit/be96168228158dbf8a085b6c3d804265f23f08ee); `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.sh`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-49...build-50)
+
 ## [junction-build-27] - 2026-12-15
 
 ## Verified changes since junction-build-26
