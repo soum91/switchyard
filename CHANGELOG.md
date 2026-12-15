@@ -1,5 +1,16 @@
 # Changelog
 
+## [build-49] - 2026-12-15
+
+## Verified changes since build-46
+
+- Terminal: saved hosts list like Termius ([`c11da96e`](https://github.com/soum91/switchyard/commit/c11da96e62eb235bf429ea22488bce0187356365); `Switchyard/Router/RouterTerminals.swift`)
+- Terminal: remember the SSH password in the Keychain; readable SSH errors ([`32011eec`](https://github.com/soum91/switchyard/commit/32011eec1e582b5bf11a57056b949311fec5b5bc); `Switchyard/Router/RouterTerminals.swift`)
+- Junction 1.3.1: no flock dependency; rollback can't undo changes by mistake ([`4da8bcf1`](https://github.com/soum91/switchyard/commit/4da8bcf182beee2a61173d2af6d594cb6c7a9208); `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.init`, `packages/luci-app-junction/files/junction.sh`)
+- Router RPC: allow cellular so the dashboard works over Tailscale away from home ([`e26d2bb7`](https://github.com/soum91/switchyard/commit/e26d2bb7af51baee28d4fe36700bd14af9da3d14); `Switchyard/Router/Ubus.swift`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-46...build-49)
+
 ## [junction-build-24] - 2026-12-15
 
 ## Verified changes since junction-build-23
