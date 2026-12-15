@@ -162,6 +162,7 @@ struct RouterDashboard: View {
     private func pages(_ s: RStatus) -> some View {
         VStack(spacing: 0) {
             nav("Internet sources", "point.3.connected.trianglepath.dotted", (s.up?.n ?? 0) > 1 ? "\(s.up?.n ?? 0) in use" : nil) { SourcesView(model: model) }
+            nav("Speed test", "speedometer", nil) { SpeedTestView(model: model) }
             nav("Devices", "laptopcomputer.and.iphone", s.clients.map { "\($0) online" }) { ClientsView(model: model) }
             nav("Blocked sites", "nosign", nil) { BlockingView(model: model) }
             nav("Wi-Fi", "wifi", s.guest?.on == true ? "Guest on" : nil) { WifiView(model: model) }

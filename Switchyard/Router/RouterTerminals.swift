@@ -339,7 +339,10 @@ final class RouterShell: NSObject, ObservableObject, @preconcurrency TerminalVie
             do {
                 let ssh = try await SSHClient.connect(host: host, port: port,
                     authenticationMethod: .passwordBased(username: user, password: password),
-                    hostKeyValidator: .custom(verifier), reconnect: .never, connectTimeout: .seconds(12))
+                    hostKeyValidator: .custom(verifier), reconnect: .never,
+                    // OpenWrt's Dropbear offers aes-ctr, DH group 14 and RSA host keys, which SwiftNIO SSH
+                    // doesn't enable by default; without these the key exchange fails.
+                    algorithms: .all, connectTimeout: .seconds(12))
                 authenticated(true)
                 guard generation == id else { try? await ssh.close(); return }
                 client = ssh

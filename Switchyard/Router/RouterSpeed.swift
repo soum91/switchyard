@@ -1,0 +1,187 @@
+import SwiftUI
+
+/// Counts bytes moving through URLSession tasks while a test runs.
+private final class ByteMeter: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var received: Int64 = 0
+    private var sent: Int64 = 0
+
+    var down: Int64 { lock.lock(); defer { lock.unlock() }; return received }
+    var up: Int64 { lock.lock(); defer { lock.unlock() }; return sent }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        lock.lock(); received += Int64(data.count); lock.unlock()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        lock.lock(); sent += bytesSent; lock.unlock()
+    }
+}
+
+struct SpeedResult: Equatable {
+    var down: Double?
+    var up: Double?
+    var ping: Double?
+    var note: String?
+}
+
+/// Speed test against Cloudflare's speed endpoints (the same servers speed.cloudflare.com uses).
+enum PhoneSpeedTest {
+    private static let base = "https://speed.cloudflare.com"
+
+    static func ping() async -> Double? {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 5
+        let session = URLSession(configuration: cfg)
+        defer { session.invalidateAndCancel() }
+        var times: [Double] = []
+        for _ in 0..<6 {
+            guard let url = URL(string: base + "/__down?bytes=0") else { break }
+            let t0 = Date()
+            if (try? await session.data(from: url)) != nil { times.append(Date().timeIntervalSince(t0) * 1000) }
+        }
+        guard times.count > 1 else { return times.first }
+        // the first request also sets up the connection; the rest are round trips
+        let rest = times.dropFirst().sorted()
+        return rest[rest.count / 2]
+    }
+
+    /// Mbit/s over `seconds`, with `streams` parallel connections; the first second is skipped as ramp-up.
+    static func measure(upload: Bool, seconds: Double = 8, streams: Int = 4) async -> Double? {
+        let meter = ByteMeter()
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 15
+        cfg.httpMaximumConnectionsPerHost = streams
+        let session = URLSession(configuration: cfg, delegate: meter, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let chunk = Data(count: 8_000_000)
+
+        let deadline = Date().addingTimeInterval(seconds)
+        let workers = (0..<streams).map { _ in
+            Task {
+                while Date() < deadline && !Task.isCancelled {
+                    if upload {
+                        guard let url = URL(string: base + "/__up") else { return }
+                        var req = URLRequest(url: url)
+                        req.httpMethod = "POST"
+                        _ = try? await session.upload(for: req, from: chunk)
+                    } else {
+                        guard let url = URL(string: base + "/__down?bytes=50000000") else { return }
+                        _ = try? await session.data(from: url)
+                    }
+                }
+            }
+        }
+        try? await Task.sleep(for: .seconds(1))
+        let start = upload ? meter.up : meter.down
+        let t0 = Date()
+        while Date() < deadline { try? await Task.sleep(for: .milliseconds(250)) }
+        let end = upload ? meter.up : meter.down
+        let span = Date().timeIntervalSince(t0)
+        workers.forEach { $0.cancel() }
+        session.invalidateAndCancel()
+        guard span > 0, end > start else { return nil }
+        return Double(end - start) * 8 / span / 1_000_000
+    }
+}
+
+struct SpeedTestView: View {
+    @ObservedObject var model: RouterModel
+    @State private var phone = SpeedResult()
+    @State private var router = SpeedResult()
+    @State private var routerDev: String?
+    @State private var phoneStage: String?
+    @State private var routerBusy = false
+
+    var body: some View {
+        List {
+            Section {
+                row("Download", phone.down.map(Self.mbps))
+                row("Upload", phone.up.map(Self.mbps))
+                row("Ping", phone.ping.map { String(format: "%.0f ms", $0) })
+                Button {
+                    Task { await runPhone() }
+                } label: {
+                    HStack {
+                        Text(phoneStage ?? "Test this phone")
+                        if phoneStage != nil { Spacer(); ProgressView() }
+                    }
+                }
+                .disabled(phoneStage != nil || routerBusy)
+                if let n = phone.note { Text(n).font(.footnote).foregroundStyle(.secondary) }
+            } header: {
+                Text("This phone")
+            } footer: {
+                Text("Everything between you and the internet: your Wi-Fi to the router, the router, and its internet source.")
+            }
+
+            Section {
+                row("Download", router.down.map(Self.mbps))
+                row("Ping", router.ping.map { String(format: "%.0f ms", $0) })
+                if let d = routerDev { row("Through", d) }
+                Button {
+                    Task { await runRouter() }
+                } label: {
+                    HStack {
+                        Text(routerBusy ? "Testing the router (about 10 s)…" : "Test the router's own internet")
+                        if routerBusy { Spacer(); ProgressView() }
+                    }
+                }
+                .disabled(routerBusy || phoneStage != nil)
+                if let n = router.note { Text(n).font(.footnote).foregroundStyle(.secondary) }
+            } header: {
+                Text("The router")
+            } footer: {
+                Text("Measured on the router itself, so your phone's Wi-Fi isn't part of it.")
+            }
+
+            if let verdict { Section { Text(verdict) } header: { Text("What it means") } }
+        }
+        .navigationTitle("Speed test")
+    }
+
+    private var verdict: String? {
+        guard let p = phone.down, let r = router.down else { return nil }
+        if r < 5 { return "The router's own internet is slow, so the problem is upstream: the source it's connected to, or that source's internet." }
+        if p < r * 0.4 { return "The router gets \(Self.mbps(r)) but this phone only \(Self.mbps(p)). The slowdown is between them: your Wi-Fi to the router, or how the router forwards traffic (Junction)." }
+        return "The phone gets most of what the router gets. Your Wi-Fi and the router are fine; the limit is the internet source."
+    }
+
+    private func row(_ label: String, _ value: String?) -> some View {
+        LabeledContent(label, value: value ?? "–").monospacedDigit()
+    }
+
+    static func mbps(_ v: Double) -> String {
+        v >= 10 ? String(format: "%.0f Mbps", v) : String(format: "%.1f Mbps", v)
+    }
+
+    private func runPhone() async {
+        phone = SpeedResult()
+        phoneStage = "Measuring ping…"
+        phone.ping = await PhoneSpeedTest.ping()
+        phoneStage = "Measuring download…"
+        phone.down = await PhoneSpeedTest.measure(upload: false)
+        phoneStage = "Measuring upload…"
+        phone.up = await PhoneSpeedTest.measure(upload: true, streams: 2)
+        if phone.down == nil && phone.up == nil { phone.note = "Couldn't reach the test server. Is there internet?" }
+        phoneStage = nil
+    }
+
+    private func runRouter() async {
+        routerBusy = true
+        router = SpeedResult(); routerDev = nil
+        defer { routerBusy = false }
+        do {
+            let r = try await model.link.call("speedtest", [:], timeout: 25)
+            if let e = r["error"] as? String { router.note = e; return }
+            let bytes = (r["bytes"] as? NSNumber)?.doubleValue ?? 0
+            let secs = (r["seconds"] as? NSNumber)?.doubleValue ?? 0
+            if bytes > 0 && secs > 0 { router.down = bytes * 8 / secs / 1_000_000 }
+            router.ping = (r["ping"] as? NSNumber)?.doubleValue
+            routerDev = r["dev"] as? String
+        } catch {
+            router.note = "The router didn't answer: \(error.localizedDescription). Update the router plugin if this says the method isn't found."
+        }
+    }
+}
