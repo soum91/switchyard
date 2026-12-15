@@ -1,5 +1,13 @@
 # Changelog
 
+## [junction-build-27] - 2026-12-15
+
+## Verified changes since junction-build-26
+
+- Junction 1.3.3: stop rewriting routes every round ([`6fab6a2e`](https://github.com/soum91/switchyard/commit/6fab6a2edee6b124445311b31773f41ebd03d418); `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.sh`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/junction-build-26...junction-build-27)
+
 ## [junction-build-26] - 2026-12-15
 
 ## Verified changes since junction-build-25
