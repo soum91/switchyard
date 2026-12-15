@@ -1,5 +1,14 @@
 # Changelog
 
+## [junction-build-24] - 2026-12-15
+
+## Verified changes since junction-build-23
+
+- Junction 1.3.1: no flock dependency; rollback can't undo changes by mistake ([`4da8bcf1`](https://github.com/soum91/switchyard/commit/4da8bcf182beee2a61173d2af6d594cb6c7a9208); `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.init`, `packages/luci-app-junction/files/junction.sh`)
+- Router RPC: allow cellular so the dashboard works over Tailscale away from home ([`e26d2bb7`](https://github.com/soum91/switchyard/commit/e26d2bb7af51baee28d4fe36700bd14af9da3d14); `Switchyard/Router/Ubus.swift`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/junction-build-23...junction-build-24)
+
 ## [build-46] - 2026-12-10
 
 ## Verified changes since build-45
