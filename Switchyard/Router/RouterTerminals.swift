@@ -39,6 +39,7 @@ private struct ShellPane: View {
     let remote: Bool
     @State private var password = ""
     @State private var user = "root"
+    @AppStorage("terminal.rememberPassword") private var remember = true
 
     var body: some View {
         VStack {
@@ -65,16 +66,36 @@ private struct ShellPane: View {
                         TextField("SSH user", text: $user)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                         SecureField("SSH password", text: $password)
+                        Toggle("Remember password", isOn: $remember)
+                            .onChange(of: remember) { _, on in if !on { Vault.write(String?.none, passKey) } }
                         Button("Connect") {
-                            session.connect(host: host, user: user, password: password)
-                            password = ""
-                        }.disabled(host.isEmpty || user.isEmpty)
+                            let key = passKey, keep = remember, pass = password
+                            session.connect(host: host, user: user, password: pass) { ok in
+                                // saved in the Keychain only after the router accepted it
+                                if ok && keep { Vault.write(pass, key) }
+                                if !ok { Vault.write(String?.none, key) }
+                            }
+                            if !remember { password = "" }
+                        }.disabled(host.isEmpty || user.isEmpty || password.isEmpty)
+                    } footer: {
+                        Text(remember ? "The password is kept in this phone's Keychain once the router accepts it." : "The password isn't kept.")
                     }
                     if let message = session.message { Text(message).textSelection(.enabled) }
                 }
             }
         }
-        .onDisappear { password = "" }
+        .onAppear(perform: loadSaved)
+        .onChange(of: address) { _, _ in loadSaved() }
+        .onChange(of: user) { _, _ in loadSaved() }
+        .onChange(of: session.active) { _, on in if !on && !remember { password = "" } }
+        .onDisappear { if !remember { password = "" } }
+    }
+
+    private var passKey: String { "terminal.pass." + user.lowercased() + "@" + host.lowercased() }
+
+    private func loadSaved() {
+        guard remember else { return }
+        password = Vault.read(String.self, passKey) ?? ""
     }
 
     private var host: String {
@@ -121,7 +142,7 @@ private final class RouterShell: NSObject, ObservableObject, @preconcurrency Ter
     private enum Input { case bytes([UInt8]), resize(Int, Int) }
     private var input: AsyncStream<Input>.Continuation?
 
-    func connect(host: String, user: String, password: String) {
+    func connect(host: String, user: String, password: String, authenticated: @escaping @MainActor (Bool) -> Void = { _ in }) {
         guard !active else { return }
         let id = UUID()
         generation = id
@@ -151,6 +172,7 @@ private final class RouterShell: NSObject, ObservableObject, @preconcurrency Ter
                 let ssh = try await SSHClient.connect(host: host,
                     authenticationMethod: .passwordBased(username: user, password: password),
                     hostKeyValidator: .custom(verifier), reconnect: .never, connectTimeout: .seconds(12))
+                authenticated(true)
                 guard generation == id else { try? await ssh.close(); return }
                 client = ssh
                 let request = SSHChannelRequestEvent.PseudoTerminalRequest(wantReply: true, term: "xterm-256color",
@@ -188,7 +210,20 @@ private final class RouterShell: NSObject, ObservableObject, @preconcurrency Ter
                 }
                 if generation == id && message == nil { message = "SSH session ended." }
             } catch {
-                if generation == id && message == nil { message = "SSH to " + host + " failed. " + error.localizedDescription }
+                let detail = String(describing: error)
+                let auth = detail.localizedCaseInsensitiveContains("authentication")
+                if auth { authenticated(false) }
+                if generation == id && message == nil {
+                    if auth {
+                        message = "The router refused the user or password for " + host + "."
+                    } else if detail.localizedCaseInsensitiveContains("timeout") || detail.localizedCaseInsensitiveContains("timedOut") {
+                        message = "SSH to " + host + " timed out. Check that you're on its network, or that Tailscale is on."
+                    } else if detail.localizedCaseInsensitiveContains("refused") {
+                        message = "SSH to " + host + " was refused. Is the SSH server (dropbear) running on the router?"
+                    } else {
+                        message = "SSH to " + host + " failed: " + detail
+                    }
+                }
             }
             if generation == id { disconnect() }
         }
