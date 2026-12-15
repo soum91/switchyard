@@ -1,5 +1,15 @@
 # Changelog
 
+## [junction-build-25] - 2026-12-15
+
+## Verified changes since junction-build-24
+
+- Junction 1.3.2: judge Wi-Fi sources by frame loss, not just signal ([`be961682`](https://github.com/soum91/switchyard/commit/be96168228158dbf8a085b6c3d804265f23f08ee); `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.sh`)
+- Terminal: saved hosts list like Termius ([`c11da96e`](https://github.com/soum91/switchyard/commit/c11da96e62eb235bf429ea22488bce0187356365); `Switchyard/Router/RouterTerminals.swift`)
+- Terminal: remember the SSH password in the Keychain; readable SSH errors ([`32011eec`](https://github.com/soum91/switchyard/commit/32011eec1e582b5bf11a57056b949311fec5b5bc); `Switchyard/Router/RouterTerminals.swift`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/junction-build-24...junction-build-25)
+
 ## [build-49] - 2026-12-15
 
 ## Verified changes since build-46
