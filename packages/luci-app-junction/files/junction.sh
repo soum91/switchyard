@@ -300,7 +300,11 @@ ensure_table() {
 	local i=$1 t ipv dev gw
 	t=$((TBASE + i))
 	eval "dev=\$DEV; gw=\$GW; ipv=\$IP"
-	ip route replace default via "$gw" dev "$dev" onlink table "$t" 2>/dev/null
+	# Only touch the table when it's actually different. Rewriting a route, even with the same one,
+	# invalidates every cached route in the kernel and kicks offloaded connections back to the slow
+	# path; doing that every few seconds is what made traffic crawl while Junction was on.
+	ip -4 route show table "$t" default 2>/dev/null | grep -qF "default via $gw dev $dev " ||
+		ip route replace default via "$gw" dev "$dev" onlink table "$t" 2>/dev/null
 	eval "old=\$RULEIP_$i"
 	if [ "$old" != "$ipv" ]; then
 		while ip rule del pref $((PSRC + i)) 2>/dev/null; do :; done
@@ -308,7 +312,9 @@ ensure_table() {
 		eval "RULEIP_$i=\$ipv"
 	fi
 	ip rule show 2>/dev/null | grep -q "^$((PMARK + i)):" || ip rule add fwmark "$i" table "$t" pref $((PMARK + i))
-	[ -w "/proc/sys/net/ipv4/conf/$dev/rp_filter" ] && echo 2 > "/proc/sys/net/ipv4/conf/$dev/rp_filter"
+	if [ -w "/proc/sys/net/ipv4/conf/$dev/rp_filter" ] && [ "$(cat "/proc/sys/net/ipv4/conf/$dev/rp_filter")" != 2 ]; then
+		echo 2 > "/proc/sys/net/ipv4/conf/$dev/rp_filter"
+	fi
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -331,7 +337,9 @@ apply() {
 			fi
 		else
 			eval "dev=\$DEV_$i"
-			[ -n "$dev" ] || ip route flush table $((TBASE + i)) 2>/dev/null
+			if [ -z "$dev" ] && [ -n "$(ip -4 route show table $((TBASE + i)) 2>/dev/null)" ]; then
+				ip route flush table $((TBASE + i)) 2>/dev/null
+			fi
 		fi
 		i=$((i + 1))
 	done
