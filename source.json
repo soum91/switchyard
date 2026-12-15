@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.50",
+          "buildVersion": "50",
+          "date": "2026-12-15T20:50:09Z",
+          "localizedDescription": "- Speed test built in; Terminal connects to OpenWrt's Dropbear (a83c7e2)\n- docs: record factual changes for junction-build-27 [skip ci] (690ea02)\n- Junction 1.3.3: stop rewriting routes every round (6fab6a2)\n- docs: record factual changes for junction-build-26 [skip ci] (fafc679)\n- Junction installer: send a User-Agent and stop failing silently (8a66e57)\n- docs: record factual changes for junction-build-25 [skip ci] (a372679)\n- Junction 1.3.2: judge Wi-Fi sources by frame loss, not just signal (be96168)\n- docs: record factual changes for build-49 [skip ci] (0d8b71f)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-50/Switchyard-1.0.50-build-50.ipa",
+          "size": 5989151,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.49",
           "buildVersion": "49",
           "date": "2026-12-15T01:22:00Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-22/Switchyard-1.0.0-build-22.ipa",
           "size": 945858,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.21",
-          "buildVersion": "21",
-          "date": "2026-11-10T08:21:36Z",
-          "localizedDescription": "- TP-Link: Diagnose from the setup screen when login gives no working session (115879e)\n- docs: record factual changes for build-20 [skip ci] (1559bf1)\n- Enforce pseudonymous author metadata and owner privacy (f8180f8)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-21/Switchyard-1.0.0-build-21.ipa",
-          "size": 945616,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.49",
-      "versionDate": "2026-12-15T01:22:00Z",
-      "versionDescription": "- Terminal: saved hosts list like Termius (c11da96)\n- Terminal: remember the SSH password in the Keychain; readable SSH errors (32011ee)\n- docs: record factual changes for junction-build-24 [skip ci] (f1ccaea)\n- Junction 1.3.1: no flock dependency; rollback can't undo changes by mistake (4da8bcf)\n- Router RPC: allow cellular so the dashboard works over Tailscale away from home (e26d2bb)\n- docs: record factual changes for build-46 [skip ci] (3dda35c)\n- docs: record factual changes for junction-build-23 [skip ci] (aacc1e9)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-49/Switchyard-1.0.49-build-49.ipa",
-      "size": 5959889,
+      "version": "1.0.50",
+      "versionDate": "2026-12-15T20:50:09Z",
+      "versionDescription": "- Speed test built in; Terminal connects to OpenWrt's Dropbear (a83c7e2)\n- docs: record factual changes for junction-build-27 [skip ci] (690ea02)\n- Junction 1.3.3: stop rewriting routes every round (6fab6a2)\n- docs: record factual changes for junction-build-26 [skip ci] (fafc679)\n- Junction installer: send a User-Agent and stop failing silently (8a66e57)\n- docs: record factual changes for junction-build-25 [skip ci] (a372679)\n- Junction 1.3.2: judge Wi-Fi sources by frame loss, not just signal (be96168)\n- docs: record factual changes for build-49 [skip ci] (0d8b71f)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-50/Switchyard-1.0.50-build-50.ipa",
+      "size": 5989151,
       "appPermissions": {}
     }
   ],
