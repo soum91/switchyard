@@ -1,5 +1,13 @@
 # Changelog
 
+## [junction-build-26] - 2026-12-15
+
+## Verified changes since junction-build-25
+
+- Junction installer: send a User-Agent and stop failing silently ([`8a66e570`](https://github.com/soum91/switchyard/commit/8a66e570656ffbc7dba9a4f8520056322cedf7af); `packages/luci-app-junction/install.sh`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/junction-build-25...junction-build-26)
+
 ## [junction-build-25] - 2026-12-15
 
 ## Verified changes since junction-build-24
