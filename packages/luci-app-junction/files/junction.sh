@@ -77,6 +77,26 @@ load_cfg() {
 }
 
 # ---------------------------------------------------------------------------------------------
+# How badly source $1's Wi-Fi link is failing, as a smoothed percentage of frames the radio gave up
+# on (FP_<i>). Pings get through a lossy link fine, so they can't see this; bulk traffic dies on it.
+linkq() {
+	local i=$1 tp tf otp otf fp dp df cur
+	eval "fp=\${FP_$i:-0}; otp=\$TXP_$i; otf=\$TXF_$i"
+	if [ -z "$SIG" ] || [ -z "$DEV" ]; then eval "FP_$i=0"; return; fi
+	set -- $(iw dev "$DEV" station dump 2>/dev/null | awk '/tx packets:/ {p += $3} /tx failed:/ {f += $3} END {print p + 0, f + 0}')
+	tp=${1:-0}; tf=${2:-0}
+	if [ -n "$otp" ] && [ "$tp" -ge "$otp" ] && [ "$tf" -ge "$otf" ]; then
+		dp=$((tp - otp)); df=$((tf - otf))
+		if [ $((dp + df)) -ge 50 ]; then
+			cur=$(( df * 100 / (dp + df) ))
+			fp=$(( (fp * 2 + cur) / 3 ))
+		else
+			fp=$(( fp * 9 / 10 ))   # too little traffic to judge: let it fade
+		fi
+	fi
+	eval "TXP_$i=\$tp; TXF_$i=\$tf; FP_$i=\$fp"
+}
+
 # what each source looks like right now: sets UP DEV IP GW SIG RATE SSID
 
 facts() {
@@ -132,17 +152,17 @@ loss_of() {   # history string of 1/0 -> percent lost
 # one round: look at every source and decide which are usable
 
 check() {
-	local i iface en h ok fails oks low st loss reason w man ds seen now lim anc rad
+	local i iface en h ok fails oks low st loss reason w man ds seen now lim anc rad fp bad hold
 	ROUND=$((ROUND + 1))
 	i=1
 	while [ "$i" -le "$N" ]; do
-		eval "iface=\$IF_$i; en=\$EN_$i; h=\$H_$i; fails=\${F_$i:-0}; oks=\${O_$i:-0}; low=\${L_$i:-0}; st=\${ST_$i:-?}"
+		eval "iface=\$IF_$i; en=\$EN_$i; h=\$H_$i; fails=\${F_$i:-0}; oks=\${O_$i:-0}; low=\${L_$i:-0}; st=\${ST_$i:-?}; bad=\${B_$i:-0}; hold=\${HOLD_$i:-0}"
 		facts "$iface"
 		reason=
 		if [ "$en" != 1 ]; then
 			st=0; reason=off
 		elif [ "$UP" != 1 ] || [ -z "$IP" ] || [ -z "$GW" ]; then
-			st=0; reason=down; h=; oks=0; fails=0; low=0
+			st=0; reason=down; h=; oks=0; fails=0; low=0; bad=0
 			eval "man=\$MAN_$i; ds=\$DS_$i; seen=\$SEEN_$i"
 			if [ "$man" = 1 ]; then
 				now=$(date +%s)
@@ -171,19 +191,24 @@ check() {
 			if [ "$OK" = 1 ]; then oks=$((oks + 1)); fails=0; else fails=$((fails + 1)); oks=0; fi
 			eval "anc=\$ANC_$i"
 			if [ "$anc" != 1 ] && [ -n "$SIG" ] && [ "$SIG" -lt "$MIN_SIGNAL" ]; then low=$((low + 1)); else low=0; fi
+			linkq "$i"; eval "fp=\$FP_$i"
+			if [ "$anc" != 1 ] && [ "$fp" -ge "$LINK_FAIL" ]; then bad=$((bad + 1)); else bad=0; fi
 			loss=$(loss_of "$h")
+			now=$(date +%s)
 			if [ "$st" = 1 ]; then
 				if [ "$fails" -ge 3 ]; then st=0; reason="no internet"
 				elif [ "$low" -ge 3 ]; then st=0; reason="weak signal ($SIG dBm)"
+				elif [ "$bad" -ge 3 ]; then st=0; reason="Wi-Fi link failing $fp% of frames"; hold=$((now + LINK_HOLD))
 				elif [ "${#h}" -ge 5 ] && [ "$loss" -gt "$MAX_LOSS" ]; then st=0; reason="losing $loss% of packets"
 				fi
 			elif [ "$st" = "?" ]; then
 				# first look after start: trust one good ping so a reboot doesn't wait 15 s
 				if [ "$OK" = 1 ] && [ "$low" = 0 ]; then st=1; else st=0; reason="no internet"; fi
 			else
-				if [ "$oks" -ge 3 ] && [ "$low" = 0 ]; then
+				if [ "$oks" -ge 3 ] && [ "$low" = 0 ] && [ "$bad" = 0 ] && [ "$now" -ge "$hold" ]; then
 					st=1; h=111
 				elif [ "$low" -gt 0 ]; then reason="weak signal ($SIG dBm)"
+				elif [ "$bad" -gt 0 ] || [ "$now" -lt "$hold" ]; then reason="Wi-Fi link failing $fp% of frames"
 				else reason="no internet"
 				fi
 			fi
@@ -199,7 +224,7 @@ check() {
 		fi
 		[ "$st" = 1 ] || eval "R_$i=\$reason"
 		[ "$st" = 1 ] && eval "R_$i="
-		eval "EN_$i=\$en; H_$i=\$h; F_$i=\$fails; O_$i=\$oks; L_$i=\$low; ST_$i=\$st"
+		eval "EN_$i=\$en; H_$i=\$h; F_$i=\$fails; O_$i=\$oks; L_$i=\$low; ST_$i=\$st; B_$i=\$bad; HOLD_$i=\$hold"
 		eval "UP_$i=\$UP; DEV_$i=\$DEV; IP_$i=\$IP; GW_$i=\$GW; SIG_$i=\$SIG; RATE_$i=\$RATE; SSID_$i=\$SSID; RTT_$i=\$RTT"
 		# weight: fixed, or "auto" = link rate (wired counts as 300) scaled down by loss
 		eval "w=\$WCFG_$i"
@@ -214,6 +239,10 @@ check() {
 			fi
 			loss=$(loss_of "$h")
 			w=$(( w * (100 - loss) / 100 ))
+			# and by how much of the Wi-Fi link's traffic is failing
+			eval "fp=\${FP_$i:-0}"
+			[ "$fp" -gt 90 ] && fp=90
+			w=$(( w * (100 - fp) / 100 ))
 		fi
 		[ "$w" -ge 1 ] 2>/dev/null || w=1
 		eval "W_$i=\$w"
@@ -223,6 +252,8 @@ check() {
 
 GIVEUP=90
 GIVEUP_SEEN=600
+LINK_FAIL=20     # a Wi-Fi link failing this % of its frames is taken out of use
+LINK_HOLD=300    # and stays out at least this long, so it doesn't flap
 # A radio that's trying to join a network it can't reach keeps its own Wi-Fi down while it waits,
 # so a source Junction added that hasn't connected in 90 s is switched off (the app can turn it on again).
 giveup() {
