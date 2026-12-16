@@ -300,7 +300,23 @@ final class RouterShell: NSObject, ObservableObject, @preconcurrency TerminalVie
     @Published var message: String?
     @Published var fingerprint: String?
     @Published var failed = false
-    private(set) var screen = TerminalView(frame: CGRect(x: 0, y: 0, width: 360, height: 420))
+    // One terminal view for the life of the session. Swapping in a new view on every connect left
+    // SwiftUI showing a stale one, and a see-through view redraws new lines over old ones.
+    let screen: TerminalView = {
+        let v = TerminalView(frame: CGRect(x: 0, y: 0, width: 360, height: 420))
+        v.nativeBackgroundColor = .black
+        v.nativeForegroundColor = UIColor(red: 0.55, green: 0.9, blue: 0.6, alpha: 1)
+        v.backgroundColor = .black
+        v.isOpaque = true
+        v.clearsContextBeforeDrawing = true
+        v.font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        return v
+    }()
+
+    override init() {
+        super.init()
+        screen.terminalDelegate = self
+    }
     private var generation = UUID()
     private var client: SSHClient?
     private var trust: CheckedContinuation<Bool, Never>?
@@ -316,8 +332,8 @@ final class RouterShell: NSObject, ObservableObject, @preconcurrency TerminalVie
         message = nil
         failed = false
         label = "Connecting to " + host
-        screen = TerminalView(frame: screen.bounds)
-        screen.terminalDelegate = self
+        screen.getTerminal().resetToInitialState()
+        screen.setNeedsDisplay()
         active = true
         let pin = "terminal.hostkey." + host.lowercased() + (port == 22 ? "" : ":\(port)")
         let verifier = HostVerifier { [weak self] value in

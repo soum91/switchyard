@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 26;
+const VERSION = 27;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -1668,7 +1668,7 @@ function uplinkSet(a) {
 			// turning a source on takes over its radio (the live one is kept as a saved source);
 			// Junction keeps a copy of the old settings and restores it if your Wi-Fi doesn't come back
 			c.commit('junction');
-			let out = sh('/usr/sbin/junction switch ' + shq(a.sec) + ' ' + (a.enabled ? '1' : '0'));
+			let out = bounded(25, '/usr/sbin/junction switch ' + shq(a.sec) + ' ' + (a.enabled ? '1' : '0'));
 			let r = null;
 			try { r = json(trim(out)); } catch (e) { r = null; }
 			return r ? r : err('Junction didn\'t answer: ' + trim(out));
@@ -1684,7 +1684,7 @@ function uplinkSet(a) {
 		if (length(rad) && !match(rad, /^[A-Za-z0-9_]+$/))
 			return err('Pick a radio.');
 		c.commit('junction');
-		let out = sh('/usr/sbin/junction reserve ' + (length(rad) ? shq(rad) : ''));
+		let out = bounded(25, '/usr/sbin/junction reserve ' + (length(rad) ? shq(rad) : ''));
 		let r = null;
 		try { r = json(trim(out)); } catch (e) { r = null; }
 		return r ? r : err('Junction didn\'t answer: ' + trim(out));
@@ -1706,7 +1706,7 @@ function uplinkAdd(a) {
 	let enc = a.enc || '';
 	if (length(enc) && !match(enc, /^(none|psk2|psk-mixed|sae|sae-mixed)$/))
 		return err('Unsupported security type.');
-	let out = sh('/usr/sbin/junction add ' + shq(a.radio) + ' ' + shq(a.ssid) + ' ' + shq(a.key || '') + ' ' + shq(a.name || '') + ' ' + shq(enc));
+	let out = bounded(25, '/usr/sbin/junction add ' + shq(a.radio) + ' ' + shq(a.ssid) + ' ' + shq(a.key || '') + ' ' + shq(a.name || '') + ' ' + shq(enc));
 	let r = null;
 	try { r = json(trim(out)); } catch (e) { r = null; }
 	return r ? r : err('Junction didn\'t answer: ' + trim(out));
@@ -1717,7 +1717,7 @@ function uplinkRemove(a) {
 		return err('Junction isn\'t installed on the router.');
 	if (!a.iface || !match(a.iface, /^[A-Za-z0-9_]+$/))
 		return err('Pick a source.');
-	let out = sh('/usr/sbin/junction remove ' + shq(a.iface));
+	let out = bounded(25, '/usr/sbin/junction remove ' + shq(a.iface));
 	let r = null;
 	try { r = json(trim(out)); } catch (e) { r = null; }
 	return r ? r : err('Junction didn\'t answer: ' + trim(out));
