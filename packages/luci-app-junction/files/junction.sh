@@ -5,7 +5,8 @@
 #   junction status              JSON for the apps and LuCI
 #   junction add RADIO SSID [KEY] [NAME] [ENC]   connect a radio to another source
 #   junction remove IFACE        forget a source (and the Wi-Fi link if Junction made it)
-#   junction switch SEC 1|0      turn a source on (taking over its radio) or off
+#   junction switch SEC 1|0      turn a source on (taking over its radio, or alongside) or off
+#   junction reserve [RADIO]     keep RADIO for your own devices only (no sources on it); no RADIO clears it
 #   junction watch               after a change: put the old settings back if local Wi-Fi never returns
 #   junction cleanup             take all routing changes back out
 #
@@ -17,9 +18,15 @@
 # A source is dropped when pings through it fail, its loss gets too high, or its signal stays under
 # the floor; it comes back after it has been good for a few rounds in a row.
 #
-# Several sources per radio: one is live, the rest are saved. When the live one can't connect, the
+# Several sources per radio: a radio can only be on one channel, so two sources can be live on the same
+# radio only when their networks are on the same channel (parallel, on by default). Otherwise one is
+# live and the rest are saved. When the live one can't connect, the
 # next saved one on that radio takes over (auto_switch). An anchored source is the router's main
 # route whenever it works, isn't dropped for weak signal and is never replaced automatically.
+# A source is also pulled when it keeps missing its network's beacons (it's about to lose the link),
+# or when its radio has to resend too much of what it sends.
+# device_radio: a radio kept for your own devices. Sources share airtime with everything on their radio,
+# so a weak source on the radio your devices use slows all of them down.
 # Every Junction Wi-Fi change keeps a copy of the old settings. If no Wi-Fi of your own is
 # beaconing on any radio for 150 s after the change, the copy is put back, so a bad source can't
 # lock you out of the router.
@@ -39,6 +46,7 @@ RB_WAIT=150
 LOCK=/var/run/junction.lock.d   # a directory: mkdir is atomic and needs no flock binary
 
 log() {
+	local n
 	echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"
 	logger -t junction "$*"
 	n=$(wc -l < "$LOG")
@@ -73,18 +81,24 @@ load_cfg() {
 	config_get MAX_LOSS main max_loss 30
 	config_get TARGETS main target '1.1.1.1 8.8.8.8 9.9.9.9'
 	config_get_bool AUTO_SWITCH main auto_switch 1
+	config_get_bool PARALLEL main parallel 1
+	config_get DEVICE_RADIO main device_radio ''
 	config_foreach add_uplink uplink
 }
 
 # ---------------------------------------------------------------------------------------------
-# How badly source $1's Wi-Fi link is failing, as a smoothed percentage of frames the radio gave up
-# on (FP_<i>). Pings get through a lossy link fine, so they can't see this; bulk traffic dies on it.
+# How healthy source $1's Wi-Fi link is. Pings get through a bad link fine, so they can't see this;
+# bulk traffic dies on it.
+#   FP_<i>  smoothed % of frames the radio had to resend (mt76 reports retries as "tx failed")
+#   BC_<i>  in how many of the last 12 rounds the link missed its network's beacons
+# Sets LQBAD=1 and LQR (why) when either is past its limit.
 linkq() {
-	local i=$1 tp tf otp otf fp dp df cur
-	eval "fp=\${FP_$i:-0}; otp=\$TXP_$i; otf=\$TXF_$i"
-	if [ -z "$SIG" ] || [ -z "$DEV" ]; then eval "FP_$i=0"; return; fi
-	set -- $(iw dev "$DEV" station dump 2>/dev/null | awk '/tx packets:/ {p += $3} /tx failed:/ {f += $3} END {print p + 0, f + 0}')
-	tp=${1:-0}; tf=${2:-0}
+	local i=$1 tp tf bl otp otf obl fp dp df cur bh bc
+	eval "fp=\${FP_$i:-0}; otp=\$TXP_$i; otf=\$TXF_$i; obl=\$BL_$i; bh=\$BH_$i"
+	LQBAD=0; LQR=
+	if [ -z "$SIG" ] || [ -z "$DEV" ]; then eval "FP_$i=0; BC_$i=0"; return; fi
+	set -- $(iw dev "$DEV" station dump 2>/dev/null | awk '/tx packets:/ {p += $3} /tx failed:/ {f += $3} /beacon loss:/ {b += $3} END {print p + 0, f + 0, b + 0}')
+	tp=${1:-0}; tf=${2:-0}; bl=${3:-0}
 	if [ -n "$otp" ] && [ "$tp" -ge "$otp" ] && [ "$tf" -ge "$otf" ]; then
 		dp=$((tp - otp)); df=$((tf - otf))
 		if [ $((dp + df)) -ge 50 ]; then
@@ -94,7 +108,13 @@ linkq() {
 			fp=$(( fp * 9 / 10 ))   # too little traffic to judge: let it fade
 		fi
 	fi
-	eval "TXP_$i=\$tp; TXF_$i=\$tf; FP_$i=\$fp"
+	if [ -n "$obl" ] && [ "$bl" -gt "$obl" ]; then bh="${bh}1"; else bh="${bh}0"; fi
+	bh=$(echo "$bh" | sed 's/.*\(............\)$/\1/')
+	bc=$(echo "$bh" | tr -cd 1 | wc -c)
+	eval "TXP_$i=\$tp; TXF_$i=\$tf; FP_$i=\$fp; BL_$i=\$bl; BH_$i=\$bh; BC_$i=\$bc"
+	if [ "$bc" -ge "$BEACON_BAD" ]; then LQBAD=1; LQR="keeps losing contact with its network (missed beacons in $bc of the last ${#bh} checks)"
+	elif [ "$fp" -ge "$LINK_FAIL" ]; then LQBAD=1; LQR="Wi-Fi link resending $fp% of frames"
+	fi
 }
 
 # what each source looks like right now: sets UP DEV IP GW SIG RATE SSID
@@ -159,8 +179,11 @@ check() {
 		eval "iface=\$IF_$i; en=\$EN_$i; h=\$H_$i; fails=\${F_$i:-0}; oks=\${O_$i:-0}; low=\${L_$i:-0}; st=\${ST_$i:-?}; bad=\${B_$i:-0}; hold=\${HOLD_$i:-0}"
 		facts "$iface"
 		reason=; qd=0
+		eval "rad=\$RAD_$i"
 		if [ "$en" != 1 ]; then
 			st=0; reason=off
+		elif [ -n "$DEVICE_RADIO" ] && [ "$rad" = "$DEVICE_RADIO" ]; then
+			st=0; reason="its radio is kept for your devices"; h=; oks=0; fails=0
 		elif [ "$UP" != 1 ] || [ -z "$IP" ] || [ -z "$GW" ]; then
 			st=0; reason=down; h=; oks=0; fails=0; low=0; bad=0
 			eval "man=\$MAN_$i; ds=\$DS_$i; seen=\$SEEN_$i"
@@ -191,14 +214,14 @@ check() {
 			if [ "$OK" = 1 ]; then oks=$((oks + 1)); fails=0; else fails=$((fails + 1)); oks=0; fi
 			eval "anc=\$ANC_$i"
 			if [ "$anc" != 1 ] && [ -n "$SIG" ] && [ "$SIG" -lt "$MIN_SIGNAL" ]; then low=$((low + 1)); else low=0; fi
-			linkq "$i"; eval "fp=\$FP_$i"
-			if [ "$anc" != 1 ] && [ "$fp" -ge "$LINK_FAIL" ]; then bad=$((bad + 1)); else bad=0; fi
+			linkq "$i"
+			if [ "$anc" != 1 ] && [ "$LQBAD" = 1 ]; then bad=$((bad + 1)); eval "LQR_$i=\$LQR"; else bad=0; fi
 			loss=$(loss_of "$h")
 			now=$(date +%s)
 			if [ "$st" = 1 ]; then
 				if [ "$fails" -ge 3 ]; then st=0; reason="no internet"
 				elif [ "$low" -ge 3 ]; then st=0; reason="weak signal ($SIG dBm)"
-				elif [ "$bad" -ge 3 ]; then st=0; reason="Wi-Fi link failing $fp% of frames"; hold=$((now + LINK_HOLD))
+				elif [ "$bad" -ge 3 ]; then st=0; eval "reason=\$LQR_$i"; hold=$((now + LINK_HOLD))
 				elif [ "${#h}" -ge 5 ] && [ "$loss" -gt "$MAX_LOSS" ]; then st=0; reason="losing $loss% of packets"
 				fi
 			elif [ "$st" = "?" ]; then
@@ -208,7 +231,7 @@ check() {
 				if [ "$oks" -ge 3 ] && [ "$low" = 0 ] && [ "$bad" = 0 ] && [ "$now" -ge "$hold" ]; then
 					st=1; h=111
 				elif [ "$low" -gt 0 ]; then reason="weak signal ($SIG dBm)"
-				elif [ "$bad" -gt 0 ]; then reason="Wi-Fi link failing $fp% of frames"
+				elif [ "$bad" -gt 0 ]; then eval "reason=\$LQR_$i"
 				elif [ "$now" -lt "$hold" ]; then reason="resting after a bad Wi-Fi link ($((hold - now)) s left)"
 				else reason="no internet"
 				fi
@@ -278,7 +301,8 @@ check() {
 
 GIVEUP=90
 GIVEUP_SEEN=600
-LINK_FAIL=35     # a Wi-Fi link failing this % of its frames is taken out of use
+LINK_FAIL=35     # a Wi-Fi link resending this % of its frames is taken out of use
+BEACON_BAD=4     # as is one that missed its network's beacons in this many of the last 12 checks
 LINK_HOLD=300    # and stays out at least this long, so it doesn't flap
 # A radio that's trying to join a network it can't reach keeps its own Wi-Fi down while it waits,
 # so a source Junction added that hasn't connected in 90 s is switched off (the app can turn it on again).
@@ -612,29 +636,76 @@ standby_for() {
 	return 1
 }
 
-# Turn source $1 on. Any other live station on its radio is switched off and kept as a saved source,
-# unless it's anchored. Changes are staged, not committed. Sets ERR and returns 1 on refusal.
+# Is network $2 on the channel radio $1's live station (wifi-iface $3) is using right now? A radio can
+# only be on one channel, so a second source on it only works if the answer is yes. Sets RADIO_CH and
+# SCAN_CH (empty if the network wasn't found).
+same_channel() {
+	local net dev
+	RADIO_CH=; SCAN_CH=
+	net=$(uci -q get "wireless.$3.network")
+	dev=$(ifstatus "$net" 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
+	[ -n "$dev" ] || return 1
+	RADIO_CH=$(iw dev "$dev" info 2>/dev/null | sed -n 's/.*channel \([0-9]*\).*/\1/p' | head -n 1)
+	[ -n "$RADIO_CH" ] || return 1
+	SCAN_CH=$(iwinfo "$dev" scan 2>/dev/null | awk -v want="$2" '
+		/ESSID:/ { s = $0; sub(/.*ESSID: "/, "", s); sub(/"[[:space:]]*$/, "", s); m = (s == want) }
+		/Channel:/ && m { sub(/.*Channel: /, ""); print $1; exit }')
+	[ -n "$SCAN_CH" ] && [ "$SCAN_CH" = "$RADIO_CH" ]
+}
+
+# The live stations on radio $1, except wifi-iface $2.
+live_stas() {
+	local s
+	for s in $(wifi_ifaces); do
+		[ "$s" != "$2" ] && [ "$(uci -q get "wireless.$s.device")" = "$1" ] && [ "$(uci -q get "wireless.$s.mode")" = sta ] && [ "$(uci -q get "wireless.$s.disabled")" != 1 ] && echo "$s"
+	done
+	return 0
+}
+
+# Can network $2 run next to every live station on radio $1 (other than wifi-iface $3)?
+# Only with parallel on (the default) and every one of them on that network's channel.
+fits_alongside() {
+	local s
+	[ "$(uci -q get junction.main.parallel)" != 0 ] || return 1
+	for s in $(live_stas "$1" "$3"); do same_channel "$1" "$2" "$s" || return 1; done
+	return 0
+}
+
+# Turn source $1 on. If its network is on the channel its radio already uses, it runs alongside the
+# live source(s) there. Otherwise the live one is switched off and kept as a saved source, unless it's
+# anchored. Changes are staged, not committed. Sets ERR and returns 1 on refusal; sets ALONGSIDE or
+# REPLACED to the SSID it ran next to or replaced.
 activate() {
-	local sec=$1 iface w rad s oi os
+	local sec=$1 iface w rad s oi os ssid
 	iface=$(uci -q get "junction.$sec.iface")
 	w=$(sta_of "$iface")
+	ALONGSIDE=; REPLACED=
 	if [ -n "$w" ]; then
 		rad=$(uci -q get "wireless.$w.device")
-		for s in $(wifi_ifaces); do
-			[ "$s" != "$w" ] && [ "$(uci -q get "wireless.$s.device")" = "$rad" ] && [ "$(uci -q get "wireless.$s.mode")" = sta ] && [ "$(uci -q get "wireless.$s.disabled")" != 1 ] || continue
-			oi=$(uci -q get "wireless.$s.network"); os=$(sec_of "$oi")
-			if [ -n "$os" ] && [ "$(uci -q get "junction.$os.anchor")" = 1 ]; then
-				ERR="$(uci -q get "junction.$os.name") is anchored on that radio. Un-anchor it first."
-				return 1
-			fi
-		done
-		for s in $(wifi_ifaces); do
-			[ "$s" != "$w" ] && [ "$(uci -q get "wireless.$s.device")" = "$rad" ] && [ "$(uci -q get "wireless.$s.mode")" = sta ] && [ "$(uci -q get "wireless.$s.disabled")" != 1 ] || continue
-			uci set "wireless.$s.disabled=1"
-			oi=$(uci -q get "wireless.$s.network"); os=$(sec_of "$oi")
-			[ -z "$os" ] || uci set "junction.$os.enabled=0"
-			REPLACED=$(uci -q get "wireless.$s.ssid")
-		done
+		if [ "$rad" = "$(uci -q get junction.main.device_radio)" ]; then
+			ERR="That radio is kept for your devices. Add the source on the other radio, or turn that off first."
+			return 1
+		fi
+		ssid=$(uci -q get "wireless.$w.ssid")
+		if [ -n "$(live_stas "$rad" "$w")" ] && fits_alongside "$rad" "$ssid" "$w"; then
+			ALONGSIDE=$(for s in $(live_stas "$rad" "$w"); do uci -q get "wireless.$s.ssid"; done | head -n 1)
+		else
+			for s in $(live_stas "$rad" "$w"); do
+				oi=$(uci -q get "wireless.$s.network"); os=$(sec_of "$oi")
+				if [ -n "$os" ] && [ "$(uci -q get "junction.$os.anchor")" = 1 ]; then
+					ERR="$(uci -q get "junction.$os.name") is anchored on that radio"
+					[ -n "$SCAN_CH" ] && ERR="$ERR on channel $RADIO_CH, and this network is on channel $SCAN_CH"
+					ERR="$ERR. Un-anchor it first."
+					return 1
+				fi
+			done
+			for s in $(live_stas "$rad" "$w"); do
+				uci set "wireless.$s.disabled=1"
+				oi=$(uci -q get "wireless.$s.network"); os=$(sec_of "$oi")
+				[ -z "$os" ] || uci set "junction.$os.enabled=0"
+				REPLACED=$(uci -q get "wireless.$s.ssid")
+			done
+		fi
 		uci set "wireless.$w.disabled=0"
 	fi
 	uci set "junction.$sec.enabled=1"
@@ -725,8 +796,9 @@ switch() {
 		fi
 		uci commit wireless; uci commit junction
 		if [ -n "$REPLACED" ]; then log "switched to ${name:-$sec}; $REPLACED is saved for later"
+		elif [ -n "$ALONGSIDE" ]; then log "turned ${name:-$sec} on alongside $ALONGSIDE (same channel)"
 		else log "turned ${name:-$sec} $([ "$on" = 1 ] && echo on || echo off)"; fi
-		printf '{"ok":true,"replaced":%s}\n' "$(jstr "$REPLACED")"
+		printf '{"ok":true,"replaced":%s,"alongside":%s}\n' "$(jstr "$REPLACED")" "$(jstr "$ALONGSIDE")"
 	) || { lock_drop; return 1; }
 	lock_drop
 	rm -f "$RUNDIR"/tried.* 2>/dev/null
@@ -755,10 +827,14 @@ wan_zone() {
 }
 
 add() {
-	local radio=$1 ssid=$2 key=$3 name=$4 enc=$5 n iface sec zone busy
+	local radio=$1 ssid=$2 key=$3 name=$4 enc=$5 n iface sec zone busy alongside
 	[ -n "$radio" ] && [ -n "$ssid" ] || { echo '{"error":"Pick a radio and a network."}'; return 1; }
 	[ "$(uci -q get "wireless.$radio")" = wifi-device ] || { echo '{"error":"No such radio."}'; return 1; }
+	[ "$radio" != "$(uci -q get junction.main.device_radio)" ] || { echo '{"error":"That radio is kept for your devices. Add the source on the other radio, or turn that off first."}'; return 1; }
 	busy=$(radio_busy "$radio")
+	# a network on the channel this radio already uses can run alongside the live source
+	alongside=
+	if [ -n "$busy" ] && fits_alongside "$radio" "$ssid" ""; then alongside=$busy; busy=; fi
 	n=2
 	while [ -n "$(uci -q get "network.wwan$n")" ]; do n=$((n + 1)); done
 	iface=wwan$n
@@ -794,10 +870,43 @@ add() {
 	fi
 	rb_begin
 	uci commit network; uci commit wireless; uci commit firewall; uci commit junction
-	log "added $name on $radio ($iface)"
+	log "added $name on $radio ($iface)${alongside:+ alongside $alongside (same channel)}"
 	( sleep 1; /etc/init.d/network reload; /etc/init.d/firewall reload; wifi reload; sleep 2; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
 	start_watch
-	printf '{"ok":true,"iface":"%s"}\n' "$iface"
+	printf '{"ok":true,"iface":"%s","alongside":%s}\n' "$iface" "$(jstr "$alongside")"
+}
+
+# junction reserve [RADIO]: keep RADIO for your own devices. Every source on it is switched off (and
+# kept as a saved source); Junction won't add or turn on sources there until this is cleared.
+reserve() {
+	local radio=$1 s oi os n=0
+	if [ -n "$radio" ]; then
+		[ "$(uci -q get "wireless.$radio")" = wifi-device ] || { echo '{"error":"No such radio."}'; return 1; }
+	fi
+	lock_take || { echo '{"error":"Another change is still being applied. Try again in a moment."}'; return 1; }
+	if [ -n "$radio" ]; then
+		[ -n "$(live_stas "$radio" "")" ] && rb_begin
+		for s in $(live_stas "$radio" ""); do
+			uci set "wireless.$s.disabled=1"
+			oi=$(uci -q get "wireless.$s.network"); os=$(sec_of "$oi")
+			[ -z "$os" ] || uci set "junction.$os.enabled=0"
+			n=$((n + 1))
+		done
+		uci set "junction.main.device_radio=$radio"
+		log "kept $radio for your devices; switched off $n source(s) on it"
+	else
+		uci -q delete junction.main.device_radio
+		log "no radio is kept for devices any more"
+	fi
+	uci commit wireless; uci commit junction
+	lock_drop
+	if [ "$n" -gt 0 ]; then
+		( sleep 1; wifi reload; sleep 3; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+		start_watch
+	else
+		( sleep 1; /etc/init.d/junction restart ) >/dev/null 2>&1 </dev/null &
+	fi
+	printf '{"ok":true,"off":%d}\n' "$n"
 }
 
 remove() {
@@ -834,8 +943,9 @@ case "$1" in
 	add) shift; add "$@" ;;
 	remove) remove "$2" ;;
 	switch) switch "$2" "$3" ;;
+	reserve) reserve "$2" ;;
 	watch) watch_change ;;
 	cleanup) cleanup ;;
 	check) [ -f "$PIDFILE" ] && kill -USR1 "$(cat "$PIDFILE")" 2>/dev/null ;;
-	*) echo "usage: junction run|status|add RADIO SSID [KEY] [NAME] [ENC]|remove IFACE|switch SEC 1|0|watch|cleanup" >&2; exit 1 ;;
+	*) echo "usage: junction run|status|add RADIO SSID [KEY] [NAME] [ENC]|remove IFACE|switch SEC 1|0|reserve [RADIO]|watch|cleanup" >&2; exit 1 ;;
 esac

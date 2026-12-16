@@ -38,6 +38,7 @@ struct RUplinks: Decodable, Equatable {
         var sec: String
         var band: String?
         var busy: String?
+        var reserved: Bool?
         var id: String { sec }
         var bandLabel: String { band == "2g" ? "2.4 GHz" : band == "5g" ? "5 GHz" : band == "6g" ? "6 GHz" : sec }
     }
@@ -49,6 +50,8 @@ struct RUplinks: Decodable, Equatable {
     var min_signal: Int?
     var auto_switch: Bool?
     var rollback: Bool?
+    var parallel: Bool?
+    var device_radio: String?
     var uplinks: [Link]?
     var cfg: [Cfg]?
     var radios: [Radio]?
@@ -213,6 +216,28 @@ struct SourcesView: View {
                     Text("\(signalDraft ?? d.min_signal ?? -82) dBm").foregroundStyle(.secondary).monospacedDigit()
                 }
             }
+            if let r24 = d.radios?.first(where: { $0.band == "2g" }) {
+                Toggle(isOn: Binding(get: { d.device_radio == r24.sec }, set: { on in
+                    Task {
+                        await model.run("jc", "uplink_set", ["device_radio": on ? r24.sec : ""],
+                                        done: on ? "2.4 GHz is for your devices only. Sources on it were switched off and saved." : "Sources can use 2.4 GHz again.")
+                        await load()
+                    }
+                })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Keep 2.4 GHz for your devices")
+                        Text("No sources on it, so a weak upstream can't eat your devices' airtime").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Toggle(isOn: Binding(get: { d.parallel != false }, set: { on in
+                Task { await model.run("jc", "uplink_set", ["parallel": on], done: on ? "Sources on the same channel run side by side." : "One live source per radio."); await load() }
+            })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Sources side by side")
+                    Text("Several live sources on one radio, when their networks share a channel").font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Toggle(isOn: Binding(get: { d.auto_switch != false }, set: { on in
                 Task { await model.run("jc", "uplink_set", ["auto_switch": on], done: on ? "Saved sources take over automatically." : "Saved sources only switch when you do it."); await load() }
             })) {
@@ -224,7 +249,7 @@ struct SourcesView: View {
         } header: {
             Text("Settings")
         } footer: {
-            Text("Spread: each device and site pair sticks to one source, so logins and streams don't break, and the rest is spread by weight. One download still uses one source; several at once add up. Failover: everything uses the top working source. Anchored sources are never dropped for weak signal.")
+            Text("Spread: each device and site pair sticks to one source, so logins and streams don't break, and the rest is spread by weight. One download still uses one source; several at once add up. Failover: everything uses the top working source. Anchored sources are never dropped for weak signal. A radio is on one channel at a time, so side-by-side sources share its airtime: they add up when the internet behind them is the limit, not the Wi-Fi.")
         }
     }
 }
@@ -361,7 +386,8 @@ struct AddSourceSheet: View {
     @State private var name = ""
     @State private var saving = false
 
-    private var free: [RUplinks.Radio] { radios.filter { $0.busy == nil } }
+    private var usable: [RUplinks.Radio] { radios.filter { $0.reserved != true } }
+    private var free: [RUplinks.Radio] { usable.filter { $0.busy == nil } }
     private var selectedIsFree: Bool { free.contains { $0.sec == radio } }
 
     var body: some View {
@@ -369,13 +395,17 @@ struct AddSourceSheet: View {
             Form {
                 Section {
                     Picker("Radio", selection: $radio) {
-                        ForEach(radios) { r in
+                        ForEach(usable) { r in
                             Text(r.bandLabel + (r.busy == nil ? "" : " (in use)")).tag(r.sec)
                         }
                     }
                     if !selectedIsFree && !radio.isEmpty {
-                        Text("This radio already has a live source, so this one is saved for later. Turn it on from its row to switch, or let it take over if the live one fails.")
+                        Text("This radio already has a live source. If this network is on the same channel, both run side by side. Otherwise it's saved for later: turn it on from its row to switch, or let it take over if the live one fails.")
                             .font(.footnote)
+                    }
+                    ForEach(radios.filter { $0.reserved == true }) { r in
+                        LabeledContent(r.bandLabel, value: "kept for your devices")
+                            .foregroundStyle(.secondary)
                     }
                     ForEach(radios.filter { $0.busy != nil }) { r in
                         LabeledContent(r.bandLabel, value: "taken by \(r.busy ?? "an upstream")")
@@ -400,7 +430,7 @@ struct AddSourceSheet: View {
                                 Text(n.s ?? "").foregroundStyle(.primary)
                                 if ssid == n.s { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
                                 Spacer()
-                                Text(n.g.map { "\($0) dBm" } ?? "").font(.caption).foregroundStyle(.secondary)
+                                Text([n.c.map { "ch \($0)" }, n.g.map { "\($0) dBm" }].compactMap { $0 }.joined(separator: "  ")).font(.caption).foregroundStyle(.secondary)
                                 SignalBars(bars: RFmt.bars(n.g))
                             }
                         }
@@ -418,12 +448,12 @@ struct AddSourceSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving { ProgressView() } else {
-                        Button(selectedIsFree ? "Connect" : "Save") { Task { await add() } }
+                        Button(selectedIsFree ? "Connect" : "Add") { Task { await add() } }
                             .disabled(radio.isEmpty || ssid.isEmpty || (!key.isEmpty && key.count < 8))
                     }
                 }
             }
-            .onAppear { if radio.isEmpty { radio = free.first?.sec ?? radios.first?.sec ?? "" } }
+            .onAppear { if radio.isEmpty { radio = free.first?.sec ?? usable.first?.sec ?? "" } }
             .onChange(of: radio) { _, _ in scan = [] }
         }
     }
@@ -443,7 +473,7 @@ struct AddSourceSheet: View {
         saving = true
         defer { saving = false }
         let r = await model.run("jc", "uplink_add", ["radio": radio, "ssid": ssid, "key": key, "name": name.isEmpty ? ssid : name],
-                                done: selectedIsFree ? "Connecting to \(ssid). Your Wi-Fi on that band restarts for a few seconds." : "Saved \(ssid) for later.", timeout: 15)
+                                done: selectedIsFree ? "Connecting to \(ssid). Your Wi-Fi on that band restarts for a few seconds." : "Added \(ssid). It runs side by side if it's on the same channel, otherwise it's saved for later.", timeout: 15)
         if r != nil {
             await done()
             dismiss()

@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 25;
+const VERSION = 26;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -1595,6 +1595,8 @@ function uplinks() {
 	st.mode = c.get('junction', 'main', 'mode') || 'balance';
 	st.min_signal = num(c.get('junction', 'main', 'min_signal') || '-82');
 	st.auto_switch = c.get('junction', 'main', 'auto_switch') != '0';
+	st.parallel = c.get('junction', 'main', 'parallel') != '0';
+	st.device_radio = c.get('junction', 'main', 'device_radio') || null;
 	st.rollback = access('/etc/junction-rollback') ? true : false;
 	st.cfg = cfg;
 	let current = [];
@@ -1618,7 +1620,7 @@ function uplinks() {
 			if (i.device == r['.name'] && i.mode == 'sta' && i.disabled != '1')
 				busy = i.ssid;
 		});
-		push(radios, { sec: r['.name'], band: r.band, busy: busy });
+		push(radios, { sec: r['.name'], band: r.band, busy: busy, reserved: r['.name'] == st.device_radio });
 	});
 	st.radios = radios;
 	return st;
@@ -1674,6 +1676,19 @@ function uplinkSet(a) {
 	}
 	if (a.auto_switch != null)
 		c.set('junction', 'main', 'auto_switch', a.auto_switch ? '1' : '0');
+	if (a.parallel != null)
+		c.set('junction', 'main', 'parallel', a.parallel ? '1' : '0');
+	if (a.device_radio != null) {
+		// keeping a radio for your devices switches off the sources on it; junction does that part
+		let rad = '' + a.device_radio;
+		if (length(rad) && !match(rad, /^[A-Za-z0-9_]+$/))
+			return err('Pick a radio.');
+		c.commit('junction');
+		let out = sh('/usr/sbin/junction reserve ' + (length(rad) ? shq(rad) : ''));
+		let r = null;
+		try { r = json(trim(out)); } catch (e) { r = null; }
+		return r ? r : err('Junction didn\'t answer: ' + trim(out));
+	}
 	c.commit('junction');
 	bg('sleep 1; /etc/init.d/junction restart');
 	return { ok: true };
@@ -1747,7 +1762,7 @@ return {
 		reboot: { call: wrap((a) => reboot()) },
 		uplinks: { call: wrap((a) => uplinks()) },
 		speedtest: { call: wrap((a) => speedtest()) },
-		uplink_set: { args: { on: true, mode: 'mode', min_signal: 0, sec: 'sec', weight: 'weight', enabled: true, name: 'name', first: true, anchor: true, auto_switch: true }, call: wrap(uplinkSet) },
+		uplink_set: { args: { on: true, mode: 'mode', min_signal: 0, sec: 'sec', weight: 'weight', enabled: true, name: 'name', first: true, anchor: true, auto_switch: true, parallel: true, device_radio: 'device_radio' }, call: wrap(uplinkSet) },
 		uplink_add: { args: { radio: 'radio', ssid: 'ssid', key: 'key', name: 'name', enc: 'enc' }, call: wrap(uplinkAdd) },
 		uplink_remove: { args: { iface: 'iface' }, call: wrap(uplinkRemove) },
 		setup: { args: { name: 'name' }, call: wrap(setup) },
