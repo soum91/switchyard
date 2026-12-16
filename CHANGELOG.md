@@ -1,5 +1,13 @@
 # Changelog
 
+## [build-54] - 2026-12-16
+
+## Verified changes since build-53
+
+- Terminal: opaque view so text stops piling up; plugin v27 bounds Junction calls ([`72439490`](https://github.com/soum91/switchyard/commit/72439490ff27493f923d0a91756c97e2dc6d43f3); `Switchyard/Router/RouterTerminals.swift`, `router/switchyard`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-53...build-54)
+
 ## [build-53] - 2026-12-16
 
 ## Verified changes since build-52
