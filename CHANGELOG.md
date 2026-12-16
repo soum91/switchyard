@@ -1,5 +1,16 @@
 # Changelog
 
+## [junction-build-29] - 2026-12-16
+
+## Verified changes since junction-build-28
+
+- Junction 1.3.5: side-by-side sources, 2.4 GHz kept for devices, beacon-loss health ([`d812b991`](https://github.com/soum91/switchyard/commit/d812b991d9ba8ef8b85bc019dd7d613e27d7d888); `Switchyard/Router/RouterSources.swift`, `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.sh`, and 1 more)
+- Router report script for Wi-Fi/Junction troubleshooting ([`0e97c66e`](https://github.com/soum91/switchyard/commit/0e97c66efe7aa061aff7a7d3144b52d5d010dbb3); `router/report.sh`)
+- Router speed test: measure ping before the download (plugin v25) ([`5b9e95a7`](https://github.com/soum91/switchyard/commit/5b9e95a73cafa2013e53f5c844b8f0475fc5435a); `router/switchyard`)
+- Speed test: Wi-Fi-only test between the phone and the router ([`13ee2f22`](https://github.com/soum91/switchyard/commit/13ee2f2208a9e4d54d737f97a9c923ae4f69b19b); `Switchyard/Router/RouterModel.swift`, `Switchyard/Router/RouterSpeed.swift`, `router/install.sh`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/junction-build-28...junction-build-29)
+
 ## [build-52] - 2026-12-15
 
 ## Verified changes since build-50
