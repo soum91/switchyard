@@ -1,5 +1,13 @@
 # Changelog
 
+## [build-56] - 2026-12-17
+
+## Verified changes since build-55
+
+- Add custom dBm requests and removable RSSI cutoffs; firmware power caps remain ([`51d40405`](https://github.com/soum91/switchyard/commit/51d40405b4279dec10d4ddce24e5bd68a21789e6); `.github/workflows/build.yml`, `.github/workflows/packages.yml`, `Switchyard/Router/RouterModels.swift`, and 8 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-55...build-56)
+
 ## [lightsout-build-31] - 2026-12-17
 
 ## Verified changes since lightsout-build-22
