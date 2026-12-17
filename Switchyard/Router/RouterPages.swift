@@ -344,9 +344,9 @@ struct WifiView: View {
 
     @ViewBuilder private func radioOptions(_ r: RWifi.Radio) -> some View {
         let o = r.opts
-        optToggle(r, "fair", o?.fair, "Fair airtime",
-                  r.atf == false ? "This radio's driver doesn't report airtime fairness, so this may do nothing."
-                                 : "Each device gets an equal share of airtime, so slow devices can't hog it. High-priority devices get four shares.")
+        if o?.fair == true {
+            optToggle(r, "fair", true, "Fair airtime", "On this router it slows forwarded traffic badly. Turn it off.")
+        }
         optToggle(r, "mu", o?.mu, "MU-MIMO", "Sends to several devices at once on separate antenna streams.")
         optToggle(r, "su", o?.su, "Beamforming", "Aims the signal at each device instead of spraying it evenly.")
         optToggle(r, "twt", o?.twt, "Target Wake Time", "Wi-Fi 6 devices sleep between scheduled wake-ups, which saves their battery.")

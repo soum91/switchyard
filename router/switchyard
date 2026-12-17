@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 30;
+const VERSION = 31;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -1286,8 +1286,9 @@ function setWifi(a) {
 			for (let k in RADIO_OPTS)
 				if (o[k] != null) c.set('wireless', sec, RADIO_OPTS[k][0], o[k] ? '1' : '0');
 			if (o.fair != null) {
-				if (o.fair) c.set('wireless', sec, 'airtime_mode', '1');
-				else c.delete('wireless', sec, 'airtime_mode');
+				// Turning it on is no longer offered: on this mt76 radio it cut forwarded traffic to a
+				// crawl (phone 7-9 Mbps with 2 s stalls; 45 Mbps once removed). Off still clears it.
+				if (!o.fair) c.delete('wireless', sec, 'airtime_mode');
 				prioWeights(c);
 			}
 			for (let k in AP_OPTS) {
