@@ -39,6 +39,8 @@ const c = {
 };
 const cursor=()=>c, match=(v,re)=>String(v).match(re), trim=v=>v.trim(), int=v=>{const n=parseInt(v);return Number.isNaN(n)?null:n;};
 const length=v=>v.length, type=v=>typeof v, push=(a,v)=>a.push(v), substr=(s,o,n)=>s.substring(o,o+n), err=error=>({error}), bg=()=>{}, hasJunction=()=>true;
+// setWifi's undo guard counts access points and keeps a copy of the config
+const sh=()=>'2\n', readfile=()=>'', writefile=()=>true;
 const wirelessStatus=()=>({}), wifiIfaces=()=>[], guestOn=()=>false, asList=v=>v==null?[]:[v];
 const initial=structuredClone(config);
 assert.equal(wifiConfig().radios[0].rssi_filtered,true);
