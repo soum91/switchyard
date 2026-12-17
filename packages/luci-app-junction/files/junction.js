@@ -66,8 +66,8 @@ return view.extend({
 		o.value('balance', _('Use every working source (spread connections)'));
 		o.value('failover', _('Use one source, switch when it fails (top of the list first)'));
 
-		o = s.option(form.Value, 'min_signal', _('Drop a source below'), _('dBm, after 3 checks in a row'));
-		o.datatype = 'range(-100,-40)';
+		o = s.option(form.Value, 'min_signal', _('Drop a source below'), _('dBm, after 3 checks in a row; 0 disables the RSSI cutoff'));
+		o.datatype = 'or(0,range(-120,-40))';
 		o.placeholder = '-82';
 
 		o = s.option(form.Value, 'max_loss', _('Drop a source losing more than'), _('% of pings'));

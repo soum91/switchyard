@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — power and RSSI controls
+
+- Wi-Fi transmit power accepts custom whole dBm requests outside the driver-advertised picker list. The screen distinguishes requested power from driver-reported live power; this does not bypass firmware or kernel limits or establish a hardware maximum.
+- Per-radio RSSI filter status and a Remove action disable OpenWrt's association/probe-request RSSI gates without changing channels, antennas or other Wi-Fi options (router plugin v29).
+- Junction 1.3.7 accepts `min_signal=0` to disable RSSI-based source rejection. Switchyard has an explicit cutoff toggle; LuCI accepts 0 and thresholds from −120 to −40 dBm. Existing thresholds, packet-loss checks and link-failure handling are preserved until changed.
+- Router and phone hardware testing remains unverified.
+
 ## [build-55] - 2026-12-17
 
 ## Verified changes since build-54

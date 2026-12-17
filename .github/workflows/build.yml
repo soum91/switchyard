@@ -40,6 +40,7 @@ jobs:
       - name: Check discovery helper
         run: |
           python3 scripts/test_discovery.py
+          python3 scripts/test_radio_controls.py
           sh -n router/install.sh
           sh -n packages/luci-app-junction/files/junction.sh
       - name: Refresh IEEE vendor registry

@@ -57,6 +57,7 @@ jobs:
           sh -n packages/luci-app-junction/files/junction.sh
           sh -n packages/luci-app-junction/install.sh
           python3 scripts/check_version_ui.py
+          python3 scripts/test_radio_controls.py
 
       - name: Get the OpenWrt SDK
         if: steps.changed.outputs.go == '1'

@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 28;
+const VERSION = 29;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -224,8 +224,8 @@ function iwInfo(dev) {
 	return r;
 }
 
-// What a radio can do, read from the driver through one of its interfaces: the transmit powers it
-// accepts (already capped by the country's rules), its antennas, and airtime fairness support.
+// Driver-advertised power choices, antennas and airtime fairness support. The power list reflects
+// the current channel/domain; it does not identify the board's physical power ceiling.
 function radioCaps(dev) {
 	let caps = { powers: [] };
 	let ls = lines(bounded(3, 'iwinfo ' + shq(dev) + ' txpowerlist 2>/dev/null'));
@@ -1227,6 +1227,7 @@ function wifiConfig() {
 			sec: s['.name'], band: s.band, channel: s.channel, live: ch, htmode: s.htmode,
 			txpower: s.txpower, country: s.country, disabled: s.disabled == '1', locked: sta,
 			power: power, powers: caps.powers, antennas: caps.antennas, atf: caps.atf,
+			rssi_filtered: num(s.rssi_reject_assoc_rssi) < 0 || num(s.rssi_ignore_probe_request) < 0,
 			opts: opts
 		});
 	});
@@ -1270,6 +1271,11 @@ function setWifi(a) {
 				c.set('wireless', sec, 'txpower', a.txpower);
 			else
 				return err('Bad transmit power.');
+		}
+		// Zero disables hostapd's RSSI gates. No radio/channel/antenna or link-failure settings change.
+		if (a.clear_rssi == true) {
+			c.set('wireless', sec, 'rssi_reject_assoc_rssi', '0');
+			c.set('wireless', sec, 'rssi_ignore_probe_request', '0');
 		}
 		if (a.disabled != null)
 			c.set('wireless', sec, 'disabled', a.disabled ? '1' : '0');
@@ -1841,8 +1847,8 @@ function uplinkSet(a) {
 	}
 	if (a.min_signal != null) {
 		let v = num(a.min_signal);
-		if (v > -40 || v < -100)
-			return err('Signal floor has to be between -100 and -40 dBm.');
+		if (!match('' + a.min_signal, /^(0|-[0-9]{2,3})$/) || (v != 0 && (v > -40 || v < -120)))
+			return err('Signal floor is 0 (off), or between -120 and -40 dBm.');
 		c.set('junction', 'main', 'min_signal', '' + v);
 	}
 	if (a.sec) {
@@ -1955,7 +1961,7 @@ return {
 		diag: { call: wrap((a) => diag()) },
 		wifi: { call: wrap((a) => wifiConfig()) },
 		wifi_set: {
-			args: { sec: 'sec', ssid: 'ssid', key: 'key', enc: 'enc', hidden: true, disabled: true, channel: 'channel', txpower: 'txpower', opts: {} },
+			args: { sec: 'sec', ssid: 'ssid', key: 'key', enc: 'enc', hidden: true, disabled: true, channel: 'channel', txpower: 'txpower', clear_rssi: true, opts: {} },
 			call: wrap(setWifi)
 		},
 		guest: { args: { on: true, ssid: 'ssid', key: 'key' }, call: wrap(setGuest) },

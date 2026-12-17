@@ -246,6 +246,9 @@ struct WifiView: View {
     @State private var guestSheet = false
     @State private var scanning: String?
     @State private var scan: RScan?
+    @State private var powerRadio: RWifi.Radio?
+    @State private var powerEntry = ""
+    @State private var powerPrompt = false
 
     var body: some View {
         List {
@@ -282,6 +285,23 @@ struct WifiView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .navigationTitle("Wi-Fi")
+        .alert("Custom transmit power", isPresented: $powerPrompt) {
+            TextField("dBm (0–99)", text: $powerEntry).keyboardType(.numberPad)
+            Button("Apply") {
+                guard let r = powerRadio else { return }
+                let entry = powerEntry.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let value = Int(entry), (0...99).contains(value) else {
+                    model.say("Enter a whole dBm value from 0 to 99.")
+                    powerRadio = nil
+                    return
+                }
+                setPower(r, String(value))
+                powerRadio = nil
+            }
+            Button("Cancel", role: .cancel) { powerRadio = nil }
+        } message: {
+            Text("Requests a dBm value directly, including values outside the advertised list. The driver may clamp or reject it. Check live power after Wi-Fi restarts.")
+        }
         .refreshable { await model.loadWifi() }
         .task { await model.loadWifi() }
         .overlay(alignment: .bottom) { RouterToast(text: model.toast) }
@@ -302,15 +322,15 @@ struct WifiView: View {
     }
 
     private func powerLabel(_ r: RWifi.Radio) -> String {
-        let now = r.power.map { "\($0) dBm" }
-        if let set = r.txpower, !set.isEmpty, set != "auto" { return set + " dBm" + (now.map { set + " dBm" == $0 ? "" : " (now \($0))" } ?? "") }
-        return "Auto" + (now.map { " (\($0))" } ?? "")
+        let now = r.power.map { "\($0) dBm live" } ?? "live unknown"
+        if let set = r.txpower, !set.isEmpty, set != "auto" { return "\(set) requested · \(now)" }
+        return "Auto · \(now)"
     }
 
     private func setPower(_ r: RWifi.Radio, _ value: String) {
         Task {
             await model.run("power-" + r.sec, "wifi_set", ["sec": r.sec, "txpower": value],
-                            done: value == "auto" ? "Transmit power on auto: the highest your country allows. Wi-Fi restarts briefly." : "Transmit power set to \(value) dBm. Wi-Fi restarts briefly.")
+                            done: value == "auto" ? "Driver maximum requested. Wi-Fi restarts briefly; refresh to check live power." : "Requested \(value) dBm. Wi-Fi restarts briefly; refresh to check live power.")
             await model.loadWifi()
         }
     }
@@ -376,9 +396,14 @@ struct WifiView: View {
                 Text("Transmit power")
                 Spacer()
                 Menu {
-                    Button("Auto (highest allowed)") { setPower(r, "auto") }
+                    Button("Auto (driver maximum)") { setPower(r, "auto") }
+                    Button("Custom dBm…") {
+                        powerEntry = r.txpower ?? r.power.map(String.init) ?? ""
+                        powerRadio = r
+                        powerPrompt = true
+                    }
                     ForEach((r.powers ?? []).sorted(by: >), id: \.self) { p in
-                        Button("\(p) dBm" + (p == r.powers?.max() ? " (max)" : "")) { setPower(r, String(p)) }
+                        Button("\(p) dBm" + (p == r.powers?.max() ? " (driver list max)" : "")) { setPower(r, String(p)) }
                     }
                 } label: {
                     HStack(spacing: 4) {
@@ -389,6 +414,25 @@ struct WifiView: View {
                 if model.busy.contains("power-" + r.sec) { ProgressView() }
             }
             .font(.subheadline)
+            if let filtered = r.rssi_filtered {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("RSSI rejection filters")
+                        Text(filtered ? "Weak devices can be refused or ignored" : "Off: no RSSI association/probe cutoff")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if filtered {
+                        Button("Remove") {
+                            Task {
+                                await model.run("rssi-" + r.sec, "wifi_set", ["sec": r.sec, "clear_rssi": true],
+                                                done: "RSSI rejection filters disabled. Wi-Fi restarts briefly.")
+                                await model.loadWifi()
+                            }
+                        }.disabled(model.busy.contains("rssi-" + r.sec))
+                    }
+                }.font(.subheadline)
+            }
             if let chains = r.chains {
                 LabeledContent("Antennas", value: "\(chains)×\(chains) MIMO" + ((r.chainsOn ?? chains) < chains ? ", only \(r.chainsOn ?? 0) switched on" : ""))
                     .font(.subheadline)

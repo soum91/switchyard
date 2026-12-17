@@ -131,6 +131,7 @@ struct RWifi: Decodable, Equatable {
         var locked: Bool?
         var power: Int?
         var powers: [Int]?
+        var rssi_filtered: Bool?
         var antennas: Antennas?
         var atf: Bool?
         var opts: Opts?

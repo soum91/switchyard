@@ -189,6 +189,20 @@ struct SourcesView: View {
         return p.isEmpty ? (u.ip ?? "Working") : p.joined(separator: " · ")
     }
 
+    private func saveSignal(_ value: Int, delayed: Bool = false) {
+        signalDraft = value
+        signalSend?.cancel()
+        signalSend = Task {
+            if delayed { try? await Task.sleep(for: .seconds(1.2)) }
+            guard !Task.isCancelled else { return }
+            let result = await model.run("jc", "uplink_set", ["min_signal": value],
+                                         done: value == 0 ? "RSSI cutoff disabled. Weak sources stay eligible." : "Drop below \(value) dBm saved.")
+            signalSend = nil
+            if result == nil { signalDraft = nil }
+            await load()
+        }
+    }
+
     private func settings(_ d: RUplinks) -> some View {
         Section {
             Picker("Mode", selection: Binding(get: { d.mode ?? "balance" }, set: { m in
@@ -198,23 +212,26 @@ struct SourcesView: View {
                 Text("Failover").tag("failover")
             }
             .pickerStyle(.segmented)
-            Stepper(value: Binding(get: { signalDraft ?? d.min_signal ?? -82 }, set: { v in
-                signalDraft = v
-                // send once tapping stops, so the router isn't restarted on every tap
-                signalSend?.cancel()
-                signalSend = Task {
-                    try? await Task.sleep(for: .seconds(1.2))
-                    guard !Task.isCancelled else { return }
-                    await model.run("jc", "uplink_set", ["min_signal": v], done: "Drop below \(v) dBm saved.")
-                    signalSend = nil
-                    await load()
+            Toggle(isOn: Binding(get: { (signalDraft ?? d.min_signal ?? -82) != 0 }, set: { on in
+                saveSignal(on ? -82 : 0)
+            })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Drop sources for weak signal")
+                    Text("Off keeps weak sources eligible. Internet loss and link-failure checks still apply.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-            }), in: -95 ... -60, step: 1) {
-                HStack {
-                    Text("Drop below")
-                    Spacer()
-                    Text("\(signalDraft ?? d.min_signal ?? -82) dBm").foregroundStyle(.secondary).monospacedDigit()
+            }.disabled(model.busy.contains("jc"))
+            if (signalDraft ?? d.min_signal ?? -82) != 0 {
+                Stepper(value: Binding(get: { signalDraft ?? d.min_signal ?? -82 }, set: { v in
+                    saveSignal(v, delayed: true)
+                }), in: -120 ... -40, step: 1) {
+                    HStack {
+                        Text("Drop below")
+                        Spacer()
+                        Text("\(signalDraft ?? d.min_signal ?? -82) dBm").foregroundStyle(.secondary).monospacedDigit()
+                    }
                 }
+                .disabled(model.busy.contains("jc"))
             }
             if let r24 = d.radios?.first(where: { $0.band == "2g" }) {
                 Toggle(isOn: Binding(get: { d.device_radio == r24.sec }, set: { on in

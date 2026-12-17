@@ -213,7 +213,7 @@ check() {
 			h=$(echo "$h$OK" | sed 's/.*\(..........\)$/\1/')
 			if [ "$OK" = 1 ]; then oks=$((oks + 1)); fails=0; else fails=$((fails + 1)); oks=0; fi
 			eval "anc=\$ANC_$i"
-			if [ "$anc" != 1 ] && [ -n "$SIG" ] && [ "$SIG" -lt "$MIN_SIGNAL" ]; then low=$((low + 1)); else low=0; fi
+			if [ "$MIN_SIGNAL" != 0 ] && [ "$anc" != 1 ] && [ -n "$SIG" ] && [ "$SIG" -lt "$MIN_SIGNAL" ]; then low=$((low + 1)); else low=0; fi
 			linkq "$i"
 			if [ "$anc" != 1 ] && [ "$LQBAD" = 1 ]; then bad=$((bad + 1)); eval "LQR_$i=\$LQR"; else bad=0; fi
 			loss=$(loss_of "$h")
