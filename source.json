@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.55",
+          "buildVersion": "55",
+          "date": "2026-12-17T18:25:39Z",
+          "localizedDescription": "- Transmit power picker, Wi-Fi 6 options, high-priority devices, honest ping (b0270de)\n- docs: record factual changes for build-54 [skip ci] (efe54d5)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-55/Switchyard-1.0.55-build-55.ipa",
+          "size": 6021984,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.54",
           "buildVersion": "54",
           "date": "2026-12-16T06:21:35Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-26/Switchyard-1.0.0-build-26.ipa",
           "size": 989894,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.25",
-          "buildVersion": "25",
-          "date": "2026-11-11T02:14:56Z",
-          "localizedDescription": "- TP-Link: 'Get the router's web code (no login)' on the setup screen (0b2d14a)\n- docs: record factual changes for build-24 [skip ci] (7d42ad5)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-25/Switchyard-1.0.0-build-25.ipa",
-          "size": 965663,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.54",
-      "versionDate": "2026-12-16T06:21:35Z",
-      "versionDescription": "- Terminal: opaque view so text stops piling up; plugin v27 bounds Junction calls (7243949)\n- docs: record factual changes for build-53 [skip ci] (f0265c5)\n- docs: record factual changes for junction-build-29 [skip ci] (f831e74)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-54/Switchyard-1.0.54-build-54.ipa",
-      "size": 6000042,
+      "version": "1.0.55",
+      "versionDate": "2026-12-17T18:25:39Z",
+      "versionDescription": "- Transmit power picker, Wi-Fi 6 options, high-priority devices, honest ping (b0270de)\n- docs: record factual changes for build-54 [skip ci] (efe54d5)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-55/Switchyard-1.0.55-build-55.ipa",
+      "size": 6021984,
       "appPermissions": {}
     }
   ],
