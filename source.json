@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.60",
+          "buildVersion": "60",
+          "date": "2026-12-17T19:56:11Z",
+          "localizedDescription": "- Keep flow offloading on; speed test reports refusals and falls back to OVH (39be104)\n- Wi-Fi: stop offering Fair airtime; it throttled forwarded traffic on mt76 (4e66119)\n- Radio test: stand-ins for the commands setWifi's undo guard uses (e5c7a92)\n- Wi-Fi: drop the roaming option that stopped 2.4 GHz; undo radio changes that fail (4056354)\n- docs: record factual changes for build-56 [skip ci] (564cc32)\n- docs: record factual changes for lightsout-build-31 [skip ci] (f44b7ac)\n- docs: record factual changes for junction-build-31 [skip ci] (1ea4d39)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-60/Switchyard-1.0.60-build-60.ipa",
+          "size": 6040496,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.56",
           "buildVersion": "56",
           "date": "2026-12-17T18:56:34Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-30/Switchyard-1.0.0-build-30.ipa",
           "size": 1600017,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.27",
-          "buildVersion": "27",
-          "date": "2026-11-14T21:21:37Z",
-          "localizedDescription": "- Devices: guess the maker from the MAC address, flag private Wi-Fi addresses, and add per-device nicknames (207f93c)\n- docs: record factual changes for build-26 [skip ci] (5fb39ec)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-27/Switchyard-1.0.0-build-27.ipa",
-          "size": 1447476,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.56",
-      "versionDate": "2026-12-17T18:56:34Z",
-      "versionDescription": "- Add custom dBm requests and removable RSSI cutoffs; firmware power caps remain (51d4040)\n- docs: record factual changes for build-55 [skip ci] (781339c)\n- docs: record factual changes for junction-build-30 [skip ci] (151d357)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-56/Switchyard-1.0.56-build-56.ipa",
-      "size": 6035908,
+      "version": "1.0.60",
+      "versionDate": "2026-12-17T19:56:11Z",
+      "versionDescription": "- Keep flow offloading on; speed test reports refusals and falls back to OVH (39be104)\n- Wi-Fi: stop offering Fair airtime; it throttled forwarded traffic on mt76 (4e66119)\n- Radio test: stand-ins for the commands setWifi's undo guard uses (e5c7a92)\n- Wi-Fi: drop the roaming option that stopped 2.4 GHz; undo radio changes that fail (4056354)\n- docs: record factual changes for build-56 [skip ci] (564cc32)\n- docs: record factual changes for lightsout-build-31 [skip ci] (f44b7ac)\n- docs: record factual changes for junction-build-31 [skip ci] (1ea4d39)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-60/Switchyard-1.0.60-build-60.ipa",
+      "size": 6040496,
       "appPermissions": {}
     }
   ],
