@@ -1,5 +1,29 @@
 # Changelog
 
+## [lightsout-build-31] - 2026-12-17
+
+## Verified changes since lightsout-build-22
+
+- Add custom dBm requests and removable RSSI cutoffs; firmware power caps remain ([`51d40405`](https://github.com/soum91/switchyard/commit/51d40405b4279dec10d4ddce24e5bd68a21789e6); `.github/workflows/build.yml`, `.github/workflows/packages.yml`, `Switchyard/Router/RouterModels.swift`, and 8 more)
+- Transmit power picker, Wi-Fi 6 options, high-priority devices, honest ping ([`b0270deb`](https://github.com/soum91/switchyard/commit/b0270debf4758932b4f9b2325219b59f72b0f75a); `Switchyard/Router/RouterModel.swift`, `Switchyard/Router/RouterModels.swift`, `Switchyard/Router/RouterPages.swift`, and 5 more)
+- Terminal: opaque view so text stops piling up; plugin v27 bounds Junction calls ([`72439490`](https://github.com/soum91/switchyard/commit/72439490ff27493f923d0a91756c97e2dc6d43f3); `Switchyard/Router/RouterTerminals.swift`, `router/switchyard`)
+- Junction 1.3.5: side-by-side sources, 2.4 GHz kept for devices, beacon-loss health ([`d812b991`](https://github.com/soum91/switchyard/commit/d812b991d9ba8ef8b85bc019dd7d613e27d7d888); `Switchyard/Router/RouterSources.swift`, `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.sh`, and 1 more)
+- Router report script for Wi-Fi/Junction troubleshooting ([`0e97c66e`](https://github.com/soum91/switchyard/commit/0e97c66efe7aa061aff7a7d3144b52d5d010dbb3); `router/report.sh`)
+- Router speed test: measure ping before the download (plugin v25) ([`5b9e95a7`](https://github.com/soum91/switchyard/commit/5b9e95a73cafa2013e53f5c844b8f0475fc5435a); `router/switchyard`)
+- Speed test: Wi-Fi-only test between the phone and the router ([`13ee2f22`](https://github.com/soum91/switchyard/commit/13ee2f2208a9e4d54d737f97a9c923ae4f69b19b); `Switchyard/Router/RouterModel.swift`, `Switchyard/Router/RouterSpeed.swift`, `router/install.sh`)
+- Speed test download fixed, router test falls back; Junction keeps a last source ([`0c413d1d`](https://github.com/soum91/switchyard/commit/0c413d1d55e85d3d29e1301f3d4d773aaead137e); `Switchyard/Router/RouterSpeed.swift`, `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.sh`, and 1 more)
+- Speed test built in; Terminal connects to OpenWrt's Dropbear ([`a83c7e29`](https://github.com/soum91/switchyard/commit/a83c7e29c8a473265465b5d9bd94b008478b4897); `Switchyard/Router/RouterDashboard.swift`, `Switchyard/Router/RouterSpeed.swift`, `Switchyard/Router/RouterTerminals.swift`, and 1 more)
+- Junction 1.3.3: stop rewriting routes every round ([`6fab6a2e`](https://github.com/soum91/switchyard/commit/6fab6a2edee6b124445311b31773f41ebd03d418); `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.sh`)
+- Junction installer: send a User-Agent and stop failing silently ([`8a66e570`](https://github.com/soum91/switchyard/commit/8a66e570656ffbc7dba9a4f8520056322cedf7af); `packages/luci-app-junction/install.sh`)
+- Junction 1.3.2: judge Wi-Fi sources by frame loss, not just signal ([`be961682`](https://github.com/soum91/switchyard/commit/be96168228158dbf8a085b6c3d804265f23f08ee); `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.sh`)
+- Terminal: saved hosts list like Termius ([`c11da96e`](https://github.com/soum91/switchyard/commit/c11da96e62eb235bf429ea22488bce0187356365); `Switchyard/Router/RouterTerminals.swift`)
+- Terminal: remember the SSH password in the Keychain; readable SSH errors ([`32011eec`](https://github.com/soum91/switchyard/commit/32011eec1e582b5bf11a57056b949311fec5b5bc); `Switchyard/Router/RouterTerminals.swift`)
+- Junction 1.3.1: no flock dependency; rollback can't undo changes by mistake ([`4da8bcf1`](https://github.com/soum91/switchyard/commit/4da8bcf182beee2a61173d2af6d594cb6c7a9208); `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.init`, `packages/luci-app-junction/files/junction.sh`)
+- Router RPC: allow cellular so the dashboard works over Tailscale away from home ([`e26d2bb7`](https://github.com/soum91/switchyard/commit/e26d2bb7af51baee28d4fe36700bd14af9da3d14); `Switchyard/Router/Ubus.swift`)
+- Junction 1.3: saved sources per radio, anchoring, auto-switch and change rollback; fix Drop below ([`d9d0b023`](https://github.com/soum91/switchyard/commit/d9d0b023c050f74e963b0407a3165d6f2afd0c21); `Switchyard/Router/RouterSources.swift`, `packages/luci-app-junction/Makefile`, `packages/luci-app-junction/files/junction.init`, and 2 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/lightsout-build-22...lightsout-build-31)
+
 ## [junction-build-31] - 2026-12-17
 
 ## Verified changes since junction-build-30
