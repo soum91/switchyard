@@ -1,5 +1,16 @@
 # Changelog
 
+## [build-60] - 2026-12-17
+
+## Verified changes since build-56
+
+- Keep flow offloading on; speed test reports refusals and falls back to OVH ([`39be1047`](https://github.com/soum91/switchyard/commit/39be1047b165d044d37b720caec30ac598fd0025); `Switchyard/Router/RouterModels.swift`, `Switchyard/Router/RouterPages.swift`, `Switchyard/Router/RouterSpeed.swift`, and 3 more)
+- Wi-Fi: stop offering Fair airtime; it throttled forwarded traffic on mt76 ([`4e66119f`](https://github.com/soum91/switchyard/commit/4e66119f2ec7bd38c881365f4be397ad2686cc18); `Switchyard/Router/RouterPages.swift`, `router/switchyard`)
+- Radio test: stand-ins for the commands setWifi's undo guard uses ([`e5c7a921`](https://github.com/soum91/switchyard/commit/e5c7a92155739b09764feda8623fe9e9dd952b64); `scripts/test_radio_controls.py`)
+- Wi-Fi: drop the roaming option that stopped 2.4 GHz; undo radio changes that fail ([`40563548`](https://github.com/soum91/switchyard/commit/4056354836677ee0ffa8cf42614ff733a31fbb37); `Switchyard/Router/RouterPages.swift`, `router/switchyard`)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-56...build-60)
+
 ## [junction-build-32] - 2026-12-17
 
 ## Verified changes since junction-build-31
