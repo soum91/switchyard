@@ -20,6 +20,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.0.56",
+          "buildVersion": "56",
+          "date": "2026-12-17T18:56:34Z",
+          "localizedDescription": "- Add custom dBm requests and removable RSSI cutoffs; firmware power caps remain (51d4040)\n- docs: record factual changes for build-55 [skip ci] (781339c)\n- docs: record factual changes for junction-build-30 [skip ci] (151d357)",
+          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-56/Switchyard-1.0.56-build-56.ipa",
+          "size": 6035908,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.55",
           "buildVersion": "55",
           "date": "2026-12-17T18:25:39Z",
@@ -234,22 +243,13 @@
           "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-27/Switchyard-1.0.0-build-27.ipa",
           "size": 1447476,
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.0.26",
-          "buildVersion": "26",
-          "date": "2026-11-11T02:27:26Z",
-          "localizedDescription": "- TP-Link: drive newer firmware through its own page (invisible web view) (ea73082)\n- docs: record factual changes for build-25 [skip ci] (beb4b03)",
-          "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-26/Switchyard-1.0.0-build-26.ipa",
-          "size": 989894,
-          "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.55",
-      "versionDate": "2026-12-17T18:25:39Z",
-      "versionDescription": "- Transmit power picker, Wi-Fi 6 options, high-priority devices, honest ping (b0270de)\n- docs: record factual changes for build-54 [skip ci] (efe54d5)",
-      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-55/Switchyard-1.0.55-build-55.ipa",
-      "size": 6021984,
+      "version": "1.0.56",
+      "versionDate": "2026-12-17T18:56:34Z",
+      "versionDescription": "- Add custom dBm requests and removable RSSI cutoffs; firmware power caps remain (51d4040)\n- docs: record factual changes for build-55 [skip ci] (781339c)\n- docs: record factual changes for junction-build-30 [skip ci] (151d357)",
+      "downloadURL": "https://github.com/soum91/switchyard/releases/download/build-56/Switchyard-1.0.56-build-56.ipa",
+      "size": 6035908,
       "appPermissions": {}
     }
   ],
