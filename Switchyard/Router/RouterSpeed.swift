@@ -37,21 +37,24 @@ struct SpeedResult: Equatable {
 enum PhoneSpeedTest {
     private static let base = "https://speed.cloudflare.com"
 
-    static func ping() async -> Double? {
+    /// Round trip of a tiny HTTP request, best of several on one connection. This is an HTTP request,
+    /// not an ICMP ping, so it reads a few ms higher than the router's ping for the same path; the
+    /// best of several leaves out moments when Wi-Fi power saving or the server is slow to answer.
+    static func ping(_ address: String = base + "/__down?bytes=0", tries: Int = 10) async -> Double? {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 5
+        cfg.httpMaximumConnectionsPerHost = 1
         let session = URLSession(configuration: cfg)
         defer { session.invalidateAndCancel() }
         var times: [Double] = []
-        for _ in 0..<6 {
-            guard let url = URL(string: base + "/__down?bytes=0") else { break }
+        for _ in 0..<tries {
+            guard let url = URL(string: address) else { break }
             let t0 = Date()
             if (try? await session.data(from: url)) != nil { times.append(Date().timeIntervalSince(t0) * 1000) }
         }
-        guard times.count > 1 else { return times.first }
         // the first request also sets up the connection; the rest are round trips
-        let rest = times.dropFirst().sorted()
-        return rest[rest.count / 2]
+        guard times.count > 1 else { return times.first }
+        return times.dropFirst().min()
     }
 
     /// Mbit/s over `seconds`, with `streams` parallel connections; the first second is skipped as ramp-up.
@@ -138,6 +141,7 @@ struct SpeedTestView: View {
             Section {
                 row("Download", wifi.down.map(Self.mbps))
                 row("Upload", wifi.up.map(Self.mbps))
+                row("Ping", wifi.ping.map { String(format: "%.0f ms", $0) })
                 Button {
                     Task { await runWifi() }
                 } label: {
@@ -188,6 +192,8 @@ struct SpeedTestView: View {
             return
         }
         let endpoint = "http://" + host + "/cgi-bin/switchyard-speed"
+        wifiStage = "Measuring ping…"
+        wifi.ping = await PhoneSpeedTest.ping(endpoint + "?mb=0")
         wifiStage = "Measuring download…"
         wifi.down = await PhoneSpeedTest.measure(upload: false, seconds: 6, streams: 3, down: endpoint + "?mb=100", up: endpoint)
         wifiStage = "Measuring upload…"

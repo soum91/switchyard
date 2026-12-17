@@ -180,6 +180,13 @@ final class RouterModel: ObservableObject {
         await loadClients()
     }
 
+    func priority(_ c: RClient, _ on: Bool) async {
+        let name = DeviceNames.shared.title(host: c.n, mac: c.m, ip: c.i)
+        await run("c-" + c.m, "priority", ["mac": c.m, "on": on],
+                  done: on ? "\(name) is high priority: its traffic goes first on Wi-Fi." : "\(name) is back to normal priority.")
+        await loadClients()
+    }
+
     func domain(_ d: String, _ action: String) async {
         let msg = action == "block" ? "Blocking \(d)." : action == "allow" ? "Always allowing \(d)." : "Removed \(d)."
         await run("dom", "domain", ["domain": d, "action": action], done: msg)

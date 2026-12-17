@@ -58,6 +58,7 @@ struct RClient: Decodable, Equatable, Identifiable {
     var w: String?
     var g: Bool?
     var x: Bool?
+    var hp: Bool?
     var mdns: String?
     var model: String?
     var services: [String]?
@@ -90,6 +91,7 @@ struct RClient: Decodable, Equatable, Identifiable {
     var id: String { m }
     var name: String { (n?.isEmpty == false ? n : nil) ?? i ?? m.uppercased() }
     var blocked: Bool { x == true }
+    var priority: Bool { hp == true }
     var wired: Bool { b == "lan" || b == "lan-path" }
     var wireless: Bool { ["2g", "5g", "6g", "wifi", "2.4GHz", "5GHz", "6GHz"].contains(b ?? "") }
     // Legacy plugins use "lan" for unclassified neighbors. Let the router check.
@@ -127,6 +129,22 @@ struct RWifi: Decodable, Equatable {
         var country: String?
         var disabled: Bool?
         var locked: Bool?
+        var power: Int?
+        var powers: [Int]?
+        var antennas: Antennas?
+        var atf: Bool?
+        var opts: Opts?
+        struct Antennas: Decodable, Equatable { var tx: String?; var rx: String?; var ctx: String?; var crx: String? }
+        struct Opts: Decodable, Equatable {
+            var mu: Bool?; var su: Bool?; var twt: Bool?; var color: Bool?; var fair: Bool?; var m2u: Bool?; var roam: Bool?
+        }
+        private static func bits(_ raw: String?) -> Int? {
+            guard let raw, raw.hasPrefix("0x"), let v = Int(raw.dropFirst(2), radix: 16) else { return nil }
+            return v.nonzeroBitCount
+        }
+        /// Antenna chains the radio has, and how many of them are switched on (driver bitmasks, 0x3 = 2).
+        var chains: Int? { Self.bits(antennas?.tx) }
+        var chainsOn: Int? { Self.bits(antennas?.ctx) }
         var id: String { sec }
         var bandLabel: String { band == "2g" ? "2.4 GHz" : band == "5g" ? "5 GHz" : band == "6g" ? "6 GHz" : sec }
         var channels: [String] {

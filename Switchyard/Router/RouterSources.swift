@@ -87,7 +87,7 @@ struct SourcesView: View {
                     } header: {
                         Text("Sources")
                     } footer: {
-                        Text("Each radio has one live source; add more and they're saved for later. Turning a saved one on takes over its radio. If the live one can't connect (90 s for a new source, 10 min for one that worked), the next saved source on that radio takes over. An anchored source is the main route whenever it works and is never replaced automatically. After any change, the old settings come back by themselves if none of your own Wi-Fi is up within 150 s.")
+                        Text("A radio is on one channel at a time. Sources whose networks share that channel run side by side; one on another channel is saved for later, and turning it on takes over the radio (the log says which channel was the problem). If the live one can't connect (90 s for a new source, 10 min for one that worked), the next saved source on that radio takes over. An anchored source is the main route whenever it works and is never replaced automatically. After any change, the old settings come back by themselves if none of your own Wi-Fi is up within 150 s.")
                     }
                     settings(d)
                 }

@@ -101,6 +101,7 @@ struct ClientsView: View {
                     Text(title(c)).lineLimit(1)
                     if c.g == true { Text("GUEST").font(.caption2.weight(.bold)).foregroundStyle(.secondary) }
                     if c.blocked { Text("BLOCKED").font(.caption2.weight(.bold)).foregroundStyle(Theme.bad) }
+                    if c.priority { Text("PRIORITY").font(.caption2.weight(.bold)).foregroundStyle(Theme.accent) }
                 }
                 Text([c.i, c.bandLabel, RFmt.linkRate(c.r)].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
@@ -117,6 +118,12 @@ struct ClientsView: View {
             if model.busy.contains("c-" + c.m) { ProgressView() }
             else if c.wireless { SignalBars(bars: RFmt.bars(c.s)) }
         }
+        .swipeActions(edge: .leading) {
+            if model.clientError == nil && !c.blocked {
+                Button(c.priority ? "Normal" : "Priority") { Task { await model.priority(c, !c.priority) } }
+                    .tint(c.priority ? .gray : Theme.accent)
+            }
+        }
         .swipeActions(edge: .trailing) {
             if c.blocked || (online && model.clientError == nil) {
                 Button(c.blocked ? "Unblock" : "Block") { Task { await model.block(c, !c.blocked) } }
@@ -128,6 +135,9 @@ struct ClientsView: View {
         }
         .contextMenu {
             Button { renaming = c.m } label: { Label("Rename", systemImage: "pencil") }
+            Button { Task { await model.priority(c, !c.priority) } } label: {
+                Label(c.priority ? "Normal priority" : "High priority", systemImage: c.priority ? "arrow.down.circle" : "bolt.circle")
+            }
             Button { UIPasteboard.general.string = c.m } label: { Label("Copy MAC address", systemImage: "doc.on.doc") }
             if let ip = c.i { Button { UIPasteboard.general.string = ip } label: { Label("Copy IP address", systemImage: "doc.on.doc") } }
         }
@@ -291,6 +301,51 @@ struct WifiView: View {
         await model.loadWifi()
     }
 
+    private func powerLabel(_ r: RWifi.Radio) -> String {
+        let now = r.power.map { "\($0) dBm" }
+        if let set = r.txpower, !set.isEmpty, set != "auto" { return set + " dBm" + (now.map { set + " dBm" == $0 ? "" : " (now \($0))" } ?? "") }
+        return "Auto" + (now.map { " (\($0))" } ?? "")
+    }
+
+    private func setPower(_ r: RWifi.Radio, _ value: String) {
+        Task {
+            await model.run("power-" + r.sec, "wifi_set", ["sec": r.sec, "txpower": value],
+                            done: value == "auto" ? "Transmit power on auto: the highest your country allows. Wi-Fi restarts briefly." : "Transmit power set to \(value) dBm. Wi-Fi restarts briefly.")
+            await model.loadWifi()
+        }
+    }
+
+    private func setOpt(_ r: RWifi.Radio, _ key: String, _ on: Bool, _ what: String) {
+        Task {
+            await model.run("opt-" + r.sec, "wifi_set", ["sec": r.sec, "opts": [key: on]], done: "\(what) \(on ? "on" : "off"). Wi-Fi on \(r.bandLabel) restarts for a few seconds.")
+            await model.loadWifi()
+        }
+    }
+
+    @ViewBuilder private func radioOptions(_ r: RWifi.Radio) -> some View {
+        let o = r.opts
+        optToggle(r, "fair", o?.fair, "Fair airtime",
+                  r.atf == false ? "This radio's driver doesn't report airtime fairness, so this may do nothing."
+                                 : "Each device gets an equal share of airtime, so slow devices can't hog it. High-priority devices get four shares.")
+        optToggle(r, "mu", o?.mu, "MU-MIMO", "Sends to several devices at once on separate antenna streams.")
+        optToggle(r, "su", o?.su, "Beamforming", "Aims the signal at each device instead of spraying it evenly.")
+        optToggle(r, "twt", o?.twt, "Target Wake Time", "Wi-Fi 6 devices sleep between scheduled wake-ups, which saves their battery.")
+        optToggle(r, "color", o?.color, "BSS coloring", "Lets the radio talk over neighbours' networks on the same channel instead of waiting for them.")
+        optToggle(r, "m2u", o?.m2u, "Multicast to unicast", "Sends group traffic (casting, discovery) to each device at its own speed instead of the slowest rate.")
+        optToggle(r, "roam", o?.roam, "Roaming help (802.11k/v)", "Tells devices about your other networks so they switch to the better one.")
+        Text("OFDMA is always on with Wi-Fi 6.").font(.caption).foregroundStyle(.secondary)
+    }
+
+    private func optToggle(_ r: RWifi.Radio, _ key: String, _ value: Bool?, _ title: String, _ detail: String) -> some View {
+        Toggle(isOn: Binding(get: { value ?? false }, set: { setOpt(r, key, $0, title) })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .disabled(value == nil || model.busy.contains("opt-" + r.sec))
+    }
+
     private func radioRow(_ r: RWifi.Radio) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -320,18 +375,26 @@ struct WifiView: View {
             HStack {
                 Text("Transmit power")
                 Spacer()
-                Text(r.txpower ?? "Auto / maximum").foregroundStyle(.secondary)
-                if let power = r.txpower, power != "auto", !power.isEmpty {
-                    Button("Use maximum") {
-                        Task {
-                            await model.run("power-" + r.sec, "wifi_set", ["sec": r.sec, "txpower": "auto"], done: "Manual transmit power cap removed. Wi-Fi restarts briefly.")
-                            await model.loadWifi()
-                        }
+                Menu {
+                    Button("Auto (highest allowed)") { setPower(r, "auto") }
+                    ForEach((r.powers ?? []).sorted(by: >), id: \.self) { p in
+                        Button("\(p) dBm" + (p == r.powers?.max() ? " (max)" : "")) { setPower(r, String(p)) }
                     }
-                    .disabled(model.busy.contains("power-" + r.sec))
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(powerLabel(r))
+                        Image(systemName: "chevron.up.chevron.down").font(.caption)
+                    }
                 }
+                if model.busy.contains("power-" + r.sec) { ProgressView() }
             }
             .font(.subheadline)
+            if let chains = r.chains {
+                LabeledContent("Antennas", value: "\(chains)×\(chains) MIMO" + ((r.chainsOn ?? chains) < chains ? ", only \(r.chainsOn ?? 0) switched on" : ""))
+                    .font(.subheadline)
+            }
+            DisclosureGroup("Wi-Fi 6 options") { radioOptions(r) }
+                .font(.subheadline)
             HStack {
                 Button {
                     Task {

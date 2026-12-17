@@ -679,7 +679,7 @@ activate() {
 	local sec=$1 iface w rad s oi os ssid
 	iface=$(uci -q get "junction.$sec.iface")
 	w=$(sta_of "$iface")
-	ALONGSIDE=; REPLACED=
+	ALONGSIDE=; REPLACED=; WHY=
 	if [ -n "$w" ]; then
 		rad=$(uci -q get "wireless.$w.device")
 		if [ "$rad" = "$(uci -q get junction.main.device_radio)" ]; then
@@ -690,6 +690,14 @@ activate() {
 		if [ -n "$(live_stas "$rad" "$w")" ] && fits_alongside "$rad" "$ssid" "$w"; then
 			ALONGSIDE=$(for s in $(live_stas "$rad" "$w"); do uci -q get "wireless.$s.ssid"; done | head -n 1)
 		else
+			# why it can't run alongside, for the log
+			if [ -n "$(live_stas "$rad" "$w")" ]; then
+				if [ "$(uci -q get junction.main.parallel)" = 0 ]; then WHY="side by side is off"
+				elif [ -z "$RADIO_CH" ]; then WHY="couldn't read the radio's channel"
+				elif [ -z "$SCAN_CH" ]; then WHY="$ssid wasn't found in a scan on channel $RADIO_CH"
+				else WHY="$ssid is on channel $SCAN_CH and the radio is on $RADIO_CH"
+				fi
+			fi
 			for s in $(live_stas "$rad" "$w"); do
 				oi=$(uci -q get "wireless.$s.network"); os=$(sec_of "$oi")
 				if [ -n "$os" ] && [ "$(uci -q get "junction.$os.anchor")" = 1 ]; then
@@ -795,10 +803,10 @@ switch() {
 			deactivate "$sec"
 		fi
 		uci commit wireless; uci commit junction
-		if [ -n "$REPLACED" ]; then log "switched to ${name:-$sec}; $REPLACED is saved for later"
+		if [ -n "$REPLACED" ]; then log "switched to ${name:-$sec}; $REPLACED is saved for later${WHY:+ (not side by side: $WHY)}"
 		elif [ -n "$ALONGSIDE" ]; then log "turned ${name:-$sec} on alongside $ALONGSIDE (same channel)"
 		else log "turned ${name:-$sec} $([ "$on" = 1 ] && echo on || echo off)"; fi
-		printf '{"ok":true,"replaced":%s,"alongside":%s}\n' "$(jstr "$REPLACED")" "$(jstr "$ALONGSIDE")"
+		printf '{"ok":true,"replaced":%s,"alongside":%s,"why":%s}\n' "$(jstr "$REPLACED")" "$(jstr "$ALONGSIDE")" "$(jstr "$WHY")"
 	) || { lock_drop; return 1; }
 	lock_drop
 	rm -f "$RUNDIR"/tried.* 2>/dev/null
