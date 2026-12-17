@@ -460,6 +460,21 @@ struct WifiView: View {
             HStack {
                 Button {
                     Task {
+                        await model.run("restart-" + r.sec, "wifi_restart", ["radio": r.sec],
+                                        done: "Restarting \(r.bandLabel). Devices on it drop for about 15 seconds.")
+                        try? await Task.sleep(for: .seconds(15))
+                        await model.loadWifi()
+                    }
+                } label: {
+                    Label("Restart \(r.bandLabel)", systemImage: "arrow.clockwise")
+                }
+                .disabled(model.busy.contains("restart-" + r.sec))
+                if model.busy.contains("restart-" + r.sec) { Spacer(); ProgressView() }
+            }
+            .font(.subheadline)
+            HStack {
+                Button {
+                    Task {
                         scanning = r.sec
                         defer { scanning = nil }
                         if let o = await model.run("scan-" + r.sec, "scan", ["radio": r.sec], timeout: 20),

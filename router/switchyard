@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 32;
+const VERSION = 33;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -1093,8 +1093,17 @@ function speedtest() {
 		return err('The router couldn\'t download a test file' + (why ? ': ' + why : '') + '. Is its internet up?');
 	}
 	let route = trim(sh("ip -4 route show default | head -n 1 | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p'"));
+	// Upload: 16 MB of zeros posted to Cloudflare, at most 15 s. Only a finished post counts, since
+	// a cut-off one doesn't say how much got through. The file lives in RAM and is removed after.
+	let up = split(trim(sh("head -c 16000000 /dev/zero > /tmp/sy-up.bin; t0=$(cut -d' ' -f1 /proc/uptime); " +
+		"wget -q -T 10 -O /dev/null --post-file=/tmp/sy-up.bin 'https://speed.cloudflare.com/__up' 2>/tmp/sy-up.err & p=$!; " +
+		"(sleep 15; kill $p 2>/dev/null) </dev/null >/dev/null 2>&1 & k=$!; wait $p; r=$?; kill $k 2>/dev/null; " +
+		"t1=$(cut -d' ' -f1 /proc/uptime); rm -f /tmp/sy-up.bin; echo \"$r $t0 $t1\"")), ' ');
+	let upOk = up[0] == '0' && (+up[2] - +up[1]) > 0;
 	// the app works out the speed: ucode has no rounding helpers to rely on
-	return { bytes: bytes, seconds: secs, ping: f[3] != '-' ? +f[3] : null, dev: route };
+	return { bytes: bytes, seconds: secs, ping: f[3] != '-' ? +f[3] : null, dev: route,
+		up_bytes: upOk ? 16000000 : null, up_seconds: upOk ? +up[2] - +up[1] : null,
+		up_error: upOk ? null : (trim(sh("head -c 160 /tmp/sy-up.err 2>/dev/null")) || (up[0] == '143' ? 'took longer than 15 s' : 'failed')) };
 }
 
 function status() {
@@ -1806,6 +1815,15 @@ function allow(a) {
 	return { ok: true, host: up.ip };
 }
 
+// Restart one radio (or all of them) without touching the rest of the router: down, then up again.
+function restartWifi(a) {
+	let rad = a.radio || '';
+	if (length(rad) && !match(rad, /^[A-Za-z0-9_]+$/))
+		return err('No such radio.');
+	bg(length(rad) ? 'sleep 1; wifi down ' + rad + '; sleep 2; wifi up ' + rad : 'sleep 1; wifi down; sleep 2; wifi up');
+	return { ok: true };
+}
+
 function reboot() {
 	bg('sleep 2; reboot');
 	return { ok: true };
@@ -1980,6 +1998,7 @@ return {
 		block: { args: { mac: 'mac', on: true }, call: wrap(block) },
 		priority: { args: { mac: 'mac', on: true }, call: wrap(priority) },
 		offload: { args: { on: true }, call: wrap(setOffload) },
+		wifi_restart: { args: { radio: 'radio' }, call: wrap(restartWifi) },
 		adblock: { args: { on: true }, call: wrap(setAdblock) },
 		domains: { call: wrap((a) => domains()) },
 		domain: { args: { domain: 'domain', action: 'action' }, call: wrap(setDomain) },

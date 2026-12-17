@@ -201,13 +201,14 @@ struct SpeedTestView: View {
 
             Section {
                 row("Download", router.down.map(Self.mbps))
+                row("Upload", router.up.map(Self.mbps))
                 row("Ping", router.ping.map { String(format: "%.0f ms", $0) })
                 if let d = routerDev { row("Through", d) }
                 Button {
                     Task { await runRouter() }
                 } label: {
                     HStack {
-                        Text(routerBusy ? "Testing the router (about 10 s)…" : "Test the router's own internet")
+                        Text(routerBusy ? "Testing the router (about 25 s)…" : "Test the router's own internet")
                         if routerBusy { Spacer(); ProgressView() }
                     }
                 }
@@ -247,7 +248,7 @@ struct SpeedTestView: View {
 
     private var verdict: String? {
         if let w = wifi.down, w < 50 {
-            return "Your phone only gets \(Self.mbps(w)) to the ASUS itself, with no internet involved. That points at the ASUS's Wi-Fi or where you're standing, not your internet."
+            return "Your phone only gets \(Self.mbps(w)) to the ASUS itself, with no internet involved. That's the Wi-Fi between you and the router: distance and walls, or a crowded band. Move closer or switch to the 5 GHz network to check."
         }
         guard let p = phone.down, let r = router.down else { return nil }
         if r < 5 { return "The router's own internet is slow, so the problem is upstream: the source it's connected to, or that source's internet." }
@@ -282,12 +283,16 @@ struct SpeedTestView: View {
         router = SpeedResult(); routerDev = nil
         defer { routerBusy = false }
         do {
-            let r = try await model.link.call("speedtest", [:], timeout: 25)
+            let r = try await model.link.call("speedtest", [:], timeout: 55)
             if let e = r["error"] as? String { router.note = e; return }
             let bytes = (r["bytes"] as? NSNumber)?.doubleValue ?? 0
             let secs = (r["seconds"] as? NSNumber)?.doubleValue ?? 0
             if bytes > 0 && secs > 0 { router.down = bytes * 8 / secs / 1_000_000 }
             router.ping = (r["ping"] as? NSNumber)?.doubleValue
+            let ub = (r["up_bytes"] as? NSNumber)?.doubleValue ?? 0
+            let us = (r["up_seconds"] as? NSNumber)?.doubleValue ?? 0
+            if ub > 0 && us > 0 { router.up = ub * 8 / us / 1_000_000 }
+            else if let e = r["up_error"] as? String { router.note = "Upload test: " + e + "." }
             routerDev = r["dev"] as? String
         } catch {
             router.note = "The router didn't answer: \(error.localizedDescription). Update the router plugin if this says the method isn't found."
