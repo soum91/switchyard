@@ -1,5 +1,13 @@
 # Changelog
 
+## [build-55] - 2026-12-17
+
+## Verified changes since build-54
+
+- Transmit power picker, Wi-Fi 6 options, high-priority devices, honest ping ([`b0270deb`](https://github.com/soum91/switchyard/commit/b0270debf4758932b4f9b2325219b59f72b0f75a); `Switchyard/Router/RouterModel.swift`, `Switchyard/Router/RouterModels.swift`, `Switchyard/Router/RouterPages.swift`, and 5 more)
+
+[Inspect exact code changes](https://github.com/soum91/switchyard/compare/build-54...build-55)
+
 ## [junction-build-30] - 2026-12-17
 
 ## Verified changes since junction-build-29
