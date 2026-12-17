@@ -253,6 +253,25 @@ struct WifiView: View {
     var body: some View {
         List {
             if let w = model.wifi {
+                if let off = w.offload {
+                    Section {
+                        Toggle(isOn: Binding(get: { off }, set: { on in
+                            Task {
+                                await model.run("offload", "offload", ["on": on],
+                                                done: on ? "Flow offloading on. The firewall restarts for a second." : "Flow offloading off. Devices will be much slower.")
+                                await model.loadWifi()
+                            }
+                        })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Flow offloading")
+                                Text(off ? "Connections skip the full firewall once they're set up, so the router keeps up with your internet."
+                                         : "Off: the router checks every packet and caps your devices at about 15-20 Mbps. Turn it on.")
+                                    .font(.caption).foregroundStyle(off ? Color.secondary : Color.orange)
+                            }
+                        }
+                        .disabled(model.busy.contains("offload"))
+                    }
+                }
                 ForEach(w.radios ?? []) { r in
                     Section {
                         radioRow(r)

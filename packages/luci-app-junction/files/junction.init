@@ -12,6 +12,13 @@ start_service() {
 		/usr/sbin/junction cleanup
 		return 0
 	fi
+	# Junction is only useful if forwarded traffic is fast. Without flow offloading this board's CPU
+	# capped devices at 15-20 Mbps, so turn it on unless keep_offload is set to 0.
+	config_get_bool keep main keep_offload 1
+	if [ "$keep" = 1 ] && [ "$(uci -q get firewall.@defaults[0].flow_offloading)" != 1 ]; then
+		uci -q set firewall.@defaults[0].flow_offloading=1 && uci commit firewall && /etc/init.d/firewall restart >/dev/null 2>&1
+		logger -t junction "turned flow offloading on (set junction.main.keep_offload=0 to stop this)"
+	fi
 	procd_open_instance
 	procd_set_param command /usr/sbin/junction run
 	procd_set_param respawn 3600 5 0

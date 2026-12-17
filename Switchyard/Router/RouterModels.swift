@@ -174,6 +174,7 @@ struct RWifi: Decodable, Equatable {
     var radios: [Radio]?
     var ifaces: [Iface]?
     var guest: Bool?
+    var offload: Bool?
 }
 
 struct RDomains: Decodable, Equatable {

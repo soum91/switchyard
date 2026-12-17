@@ -9,6 +9,22 @@ private final class ByteMeter: NSObject, URLSessionDataDelegate, @unchecked Send
     var down: Int64 { lock.lock(); defer { lock.unlock() }; return received }
     var up: Int64 { lock.lock(); defer { lock.unlock() }; return sent }
 
+    /// HTTP status of the last download the server refused (429 rate limit, 403, ...), if any
+    private var refusal: Int?
+    var refused: Int? { lock.lock(); defer { lock.unlock() }; return refusal }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        // A refusal's error page used to be counted as test data, and each one restarted the next
+        // request at once, so a rate-limited server read as 0.0 Mbps instead of "refused".
+        if let h = response as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
+            lock.lock(); refusal = h.statusCode; lock.unlock()
+            completionHandler(.cancel)
+            return
+        }
+        completionHandler(.allow)
+    }
+
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         lock.lock(); received += Int64(data.count); lock.unlock()
     }
@@ -17,7 +33,7 @@ private final class ByteMeter: NSObject, URLSessionDataDelegate, @unchecked Send
     var onFinish: (@Sendable (URLSession) -> Void)?
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if task is URLSessionDataTask, !(task is URLSessionUploadTask) { onFinish?(session) }
+        if task is URLSessionDataTask, !(task is URLSessionUploadTask), refused == nil { onFinish?(session) }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
@@ -63,8 +79,31 @@ enum PhoneSpeedTest {
                       down: base + "/__down?bytes=25000000", up: base + "/__up")
     }
 
+    /// Servers for the phone's download test, tried in order until one answers: Cloudflare rate-limits
+    /// after many runs in a day, so OVH's Canadian test file is the fallback.
+    static let downloadServers: [(name: String, url: String)] = [
+        ("Cloudflare", base + "/__down?bytes=25000000"),
+        ("OVH Canada", "https://proof.ovh.ca/files/1Gb.dat"),
+    ]
+
+    /// Download Mbit/s from the first server that doesn't refuse, and a note naming the server used
+    /// or why none worked.
+    static func download(seconds: Double = 8, streams: Int = 4) async -> (Double?, String?) {
+        var refusals: [String] = []
+        for server in downloadServers {
+            let (v, refused) = await measureDetailed(upload: false, seconds: seconds, streams: streams, down: server.url, up: "")
+            if let v { return (v, refusals.isEmpty ? nil : refusals.joined(separator: "; ") + "; measured against \(server.name) instead.") }
+            refusals.append(server.name + (refused.map { " refused the test (HTTP \($0))" } ?? " didn't send anything"))
+        }
+        return (nil, refusals.joined(separator: "; ") + ".")
+    }
+
     /// The same measurement against any pair of URLs (the router's own test endpoint for Wi-Fi).
     static func measure(upload: Bool, seconds: Double, streams: Int, down: String, up: String) async -> Double? {
+        await measureDetailed(upload: upload, seconds: seconds, streams: streams, down: down, up: up).0
+    }
+
+    private static func measureDetailed(upload: Bool, seconds: Double, streams: Int, down: String, up: String) async -> (Double?, Int?) {
         let meter = ByteMeter()
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 15
@@ -89,7 +128,7 @@ enum PhoneSpeedTest {
         } else {
             // Plain data tasks: the async data(from:) call holds the bytes back until a request
             // finishes, so the delegate never sees them arrive and the count stayed at zero.
-            guard let url = URL(string: down) else { return nil }
+            guard let url = URL(string: down) else { return (nil, nil) }
             meter.onFinish = { s in if Date() < deadline { s.dataTask(with: url).resume() } }
             for _ in 0..<streams { session.dataTask(with: url).resume() }
         }
@@ -101,8 +140,10 @@ enum PhoneSpeedTest {
         let span = Date().timeIntervalSince(t0)
         workers.forEach { $0.cancel() }
         session.invalidateAndCancel()
-        guard span > 0, end > start else { return nil }
-        return Double(end - start) * 8 / span / 1_000_000
+        // a server that refused part-way gives a partial, misleading number: report the refusal
+        if let refused = meter.refused, !upload, end - start < 1_000_000 { return (nil, refused) }
+        guard span > 0, end > start else { return (nil, meter.refused) }
+        return (Double(end - start) * 8 / span / 1_000_000, nil)
     }
 }
 
@@ -227,10 +268,12 @@ struct SpeedTestView: View {
         phoneStage = "Measuring ping…"
         phone.ping = await PhoneSpeedTest.ping()
         phoneStage = "Measuring download…"
-        phone.down = await PhoneSpeedTest.measure(upload: false)
+        let (down, downNote) = await PhoneSpeedTest.download()
+        phone.down = down
+        phone.note = downNote
         phoneStage = "Measuring upload…"
         phone.up = await PhoneSpeedTest.measure(upload: true, streams: 2)
-        if phone.down == nil && phone.up == nil { phone.note = "Couldn't reach the test server. Is there internet?" }
+        if phone.down == nil && phone.up == nil && phone.note == nil { phone.note = "Couldn't reach the test server. Is there internet?" }
         phoneStage = nil
     }
 

@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 31;
+const VERSION = 32;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -1244,7 +1244,25 @@ function wifiConfig() {
 			guest: substr(s['.name'], 0, length(GUEST)) == GUEST
 		});
 	});
-	return { radios: radios, ifaces: ifaces, guest: guestOn(c) };
+	let offload = false;
+	try { c.foreach('firewall', 'defaults', function(d) { if (d.flow_offloading == '1') offload = true; }); } catch (e) { offload = null; }
+	return { radios: radios, ifaces: ifaces, guest: guestOn(c), offload: offload };
+}
+
+// Flow offloading: established connections skip the full firewall. Without it this board's CPU
+// capped forwarded traffic at 15-20 Mbps (54-62 with it), whatever the Wi-Fi could do.
+function setOffload(a) {
+	let c = cursor();
+	let found = false;
+	c.foreach('firewall', 'defaults', function(d) {
+		found = true;
+		c.set('firewall', d['.name'], 'flow_offloading', a.on ? '1' : '0');
+	});
+	if (!found)
+		return err('No firewall defaults section.');
+	c.commit('firewall');
+	bg('sleep 1; /etc/init.d/firewall restart');
+	return { ok: true, offload: a.on ? true : false };
 }
 
 function setWifi(a) {
@@ -1961,6 +1979,7 @@ return {
 		kick: { args: { mac: 'mac', ban: 0 }, call: wrap(kick) },
 		block: { args: { mac: 'mac', on: true }, call: wrap(block) },
 		priority: { args: { mac: 'mac', on: true }, call: wrap(priority) },
+		offload: { args: { on: true }, call: wrap(setOffload) },
 		adblock: { args: { on: true }, call: wrap(setAdblock) },
 		domains: { call: wrap((a) => domains()) },
 		domain: { args: { domain: 'domain', action: 'action' }, call: wrap(setDomain) },
