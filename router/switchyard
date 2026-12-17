@@ -6,7 +6,7 @@
 import { readfile, writefile, popen, lsdir, access, unlink, rename, mkdir } from 'fs';
 import { cursor } from 'uci';
 
-const VERSION = 29;
+const VERSION = 30;
 const LED_DIR = '/sys/class/leds';
 const NETWATCH = '/tmp/netwatch.log';
 const MAC_RE = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
@@ -251,7 +251,9 @@ const RADIO_OPTS = {
 	mu: [ 'mu_beamformer', true ], su: [ 'su_beamformer', true ], twt: [ 'he_twt_responder', true ],
 	color: [ 'he_bss_color_enabled', true ]
 };
-const AP_OPTS = { m2u: [ 'multicast_to_unicast', false ], roam: [ 'ieee80211k', false ] };
+// 802.11k/v roaming help is left out: OpenWrt's basic hostapd rejects bss_transition and then
+// refuses to start the access point at all, and with one router there's nothing to roam to.
+const AP_OPTS = { m2u: [ 'multicast_to_unicast', false ] };
 
 function optOn(v, dflt) {
 	return v == null ? dflt : (v == '1' || v == 'true' || v == 'on');
@@ -1293,8 +1295,6 @@ function setWifi(a) {
 				c.foreach('wireless', 'wifi-iface', function(x) {
 					if (x.device != sec || x.mode != 'ap') return;
 					c.set('wireless', x['.name'], AP_OPTS[k][0], o[k] ? '1' : '0');
-					// 802.11v transition management goes with 802.11k: together they let devices roam well
-					if (k == 'roam') c.set('wireless', x['.name'], 'bss_transition', o[k] ? '1' : '0');
 				});
 			}
 		}
@@ -1323,6 +1323,16 @@ function setWifi(a) {
 	}
 	else
 		return err('No such Wi-Fi section.');
+	// Guard: if fewer access points are up 45 s after the change than before it, hostapd refused
+	// the new settings (one bad option stops a whole radio). Put the old file back by itself.
+	// Not for switching something off on purpose, which lowers the count by design.
+	let aps = num(trim(sh('iw dev 2>/dev/null | grep -c "type AP"')));
+	if (a.disabled != true && aps > 0) {
+		writefile('/tmp/switchyard-wireless.bak', readfile('/etc/config/wireless') || '');
+		c.commit('wireless');
+		bg('sleep 1; wifi reload; sleep 45; n=$(iw dev 2>/dev/null | grep -c "type AP"); if [ "$n" -lt ' + aps + ' ] && [ -s /tmp/switchyard-wireless.bak ]; then cp /tmp/switchyard-wireless.bak /etc/config/wireless; wifi reload; logger -t switchyard "Wi-Fi change undone: only $n of ' + aps + ' access points came back"; fi');
+		return { ok: true, guarded: true };
+	}
 	c.commit('wireless');
 	bg('sleep 1; wifi reload');
 	return { ok: true };

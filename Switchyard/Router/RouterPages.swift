@@ -337,7 +337,7 @@ struct WifiView: View {
 
     private func setOpt(_ r: RWifi.Radio, _ key: String, _ on: Bool, _ what: String) {
         Task {
-            await model.run("opt-" + r.sec, "wifi_set", ["sec": r.sec, "opts": [key: on]], done: "\(what) \(on ? "on" : "off"). Wi-Fi on \(r.bandLabel) restarts for a few seconds.")
+            await model.run("opt-" + r.sec, "wifi_set", ["sec": r.sec, "opts": [key: on]], done: "\(what) \(on ? "on" : "off"). Wi-Fi on \(r.bandLabel) restarts for a few seconds; if it doesn't come back, the old settings return by themselves within a minute.")
             await model.loadWifi()
         }
     }
@@ -352,7 +352,6 @@ struct WifiView: View {
         optToggle(r, "twt", o?.twt, "Target Wake Time", "Wi-Fi 6 devices sleep between scheduled wake-ups, which saves their battery.")
         optToggle(r, "color", o?.color, "BSS coloring", "Lets the radio talk over neighbours' networks on the same channel instead of waiting for them.")
         optToggle(r, "m2u", o?.m2u, "Multicast to unicast", "Sends group traffic (casting, discovery) to each device at its own speed instead of the slowest rate.")
-        optToggle(r, "roam", o?.roam, "Roaming help (802.11k/v)", "Tells devices about your other networks so they switch to the better one.")
         Text("OFDMA is always on with Wi-Fi 6.").font(.caption).foregroundStyle(.secondary)
     }
 
